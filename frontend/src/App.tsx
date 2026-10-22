@@ -1,0 +1,329 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, byName, filesFromDrop, send, uploadAll, type CardSource, type FileItem, type Settings, type Source, type Status, type Tree, type Upload } from './api'
+import { Cards } from './Cards'
+import { Chat } from './Chat'
+import { useDialog } from './Dialog'
+import { Files } from './Files'
+import { Glossary } from './Glossary'
+import { Onboarding, type Stage } from './Onboarding'
+import { Quiz } from './Quiz'
+import { Search } from './Search'
+import { SettingsPage } from './Settings'
+import { Viewer } from './Viewer'
+
+export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search'
+const VIEWS: [View, string, string][] = [
+  ['files', 'Dateien', 'Dateien'],
+  ['chat', 'Chat', 'Chat'],
+  ['learn', 'Lernen', 'Karteikarten, Abfrage und Glossar'],
+  ['settings', '⚙︎', 'Einstellungen'],
+]
+export type LearnTab = 'cards' | 'quiz' | 'glossary'
+const LEARN_TABS: [LearnTab, string][] = [
+  ['cards', 'Karteikarten'],
+  ['quiz', 'Frag mich ab'],
+  ['glossary', 'Glossar'],
+]
+
+export default function App() {
+  const [tree, setTree] = useState<Tree>({ folders: [], files: [] })
+  const [status, setStatus] = useState<Status | null>(null)
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [view, setView] = useState<View>('files')
+  const [learnTab, setLearnTab] = useState<LearnTab>('cards')
+  const [query, setQuery] = useState('')
+  const [onboarding, setOnboarding] = useState<Stage | null>(null)
+  const [moduleId, setModuleId] = useState<number | null>(null) // im Chat: null = alle Module
+  const [viewing, setViewing] = useState<{ file: { id: number; name: string }; page?: number | null } | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState(false)
+  const { ask, dialog } = useDialog()
+  const lastCounts = useRef('')
+
+  const load = useCallback(() => api<Tree>('/tree').then((t) => (setTree(t), t)), [])
+  useEffect(() => {
+    load().catch((e) => setError(e.message))
+    api<Settings>('/settings')
+      .then((s) => {
+        setSettings(s)
+        if (!s.onboarded) setOnboarding('hello') // erster Start: Félix stellt sich vor
+      })
+      .catch((e) => setError(e.message))
+  }, [load])
+
+  const theme = settings?.theme ?? 'system'
+  useEffect(() => {
+    const system = matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => (document.documentElement.dataset.theme = theme === 'system' ? (system.matches ? 'dark' : 'light') : theme)
+    apply()
+    system.addEventListener('change', apply)
+    return () => system.removeEventListener('change', apply)
+  }, [theme])
+
+  // Status alle 2 s; sobald sich etwas ändert (Datei fertig, Fehler), den Baum neu laden
+  useEffect(() => {
+    const poll = () =>
+      api<Status>('/status')
+        .then((s) => {
+          setStatus(s)
+          const counts = JSON.stringify(s.counts)
+          if (counts !== lastCounts.current) {
+            lastCounts.current = counts
+            load()
+          }
+        })
+        .catch(() => setStatus({ counts: {}, problem: 'Die App antwortet nicht. Läuft Félix noch?' }))
+    poll()
+    const timer = setInterval(poll, 2000)
+    return () => clearInterval(timer)
+  }, [load])
+
+  const modules = tree.folders.filter((f) => f.parent_id === null).sort(byName)
+  const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
+
+  async function run(action: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await action()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    await load().catch(() => {})
+  }
+
+  async function upload(folderId: number | null, items: Upload[]) {
+    if (!items.length) return
+    setBusy(`Lade hoch … 0 von ${items.length}`)
+    await run(() => uploadAll(folderId, items, (done) => setBusy(`Lade hoch … ${done} von ${items.length}`)))
+    setBusy(null)
+  }
+
+  async function newModule() {
+    const name = await ask({ title: 'Neues Modul', message: 'z. B. „Entwicklungspsychologie“', input: '', confirm: 'Anlegen' })
+    if (name) await run(async () => setModuleId((await send<{ id: number }>('POST', '/folders', { name })).id))
+  }
+
+  function dropOnModules(e: React.DragEvent) {
+    e.preventDefault()
+    setDropTarget(false)
+    filesFromDrop(e.dataTransfer).then(async (dropped) => {
+      const items = dropped.filter((i) => i.path.includes('/')) // nur Dateien in Ordnern; der Ordner wird das Modul
+      if (items.length) await upload(null, items)
+      if (items.length < dropped.length)
+        setError('Einzelne Dateien bitte in ein Modul ziehen. Auf die Modulliste gehören ganze Ordner, sie werden zu neuen Modulen.')
+      if (!items.length) return
+      const name = items[0].path.split('/')[0]
+      const created = (await load()).folders.find((f) => f.parent_id === null && f.name === name)
+      if (created) {
+        setModuleId(created.id)
+        setView('files')
+      }
+    })
+  }
+
+  const name = settings?.user_name ?? ''
+  const openCardSource = (s: CardSource) => setViewing({ file: { id: s.file_id, name: s.file }, page: s.page })
+  const counts = status?.counts ?? {}
+  const working = (counts.pending ?? 0) + (counts.processing ?? 0)
+  const selected = view === 'search' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
+  const moduleButton = (id: number | null, label: string) => (
+    <button
+      key={id ?? 'alle'}
+      onClick={() => {
+        setModuleId(id)
+        if (view === 'search') setView('files') // die Suche geht immer über alle Module
+      }}
+      aria-current={id === selected}
+      className={`block w-full truncate rounded-md px-3 py-2 text-left ${id === selected ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}
+    >
+      {label}
+    </button>
+  )
+
+  return (
+    <div className="flex h-screen bg-gray-50 text-gray-900">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-gray-200 bg-white">
+        {/* Georgia Pro, wo installiert (Microsoft-Schrift, darf nicht mitgeliefert werden); sonst das fast gleiche Georgia */}
+        <h1 className="px-5 pt-4 pb-3 text-3xl font-bold" style={{ fontFamily: '"Georgia Pro", Georgia, serif' }}>
+          <span className="text-[#7845CC]">Félix</span>
+          <span className="text-[#00F5D4]">.</span>
+        </h1>
+        <nav aria-label="Bereiche" className="mb-4 flex gap-1 px-3">
+          {VIEWS.map(([v, label, title]) => (
+            <button
+              key={v}
+              data-tour={`nav-${v}`}
+              onClick={() => setView(v)}
+              aria-current={v === view}
+              aria-label={title}
+              title={title}
+              className={`rounded-md px-2 py-1.5 ${v === 'settings' ? 'text-lg leading-none' : 'flex-1 text-sm'} ${v === view ? 'bg-gray-900 text-white' : 'hover:bg-gray-100'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <form
+          role="search"
+          data-tour="search"
+          className="mb-4 px-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const q = String(new FormData(e.currentTarget).get('q') ?? '').trim()
+            if (!q) return
+            setQuery(q)
+            setView('search')
+          }}
+        >
+          <input
+            name="q"
+            type="search"
+            placeholder="In allen Unterlagen suchen"
+            aria-label="In allen Unterlagen suchen"
+            className="w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-2 focus:outline-blue-500"
+          />
+        </form>
+        <div data-tour="modules" className="flex min-h-0 flex-1 flex-col">
+          <h2 className="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">Module</h2>
+          <nav
+            aria-label="Module"
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDropTarget(true)
+            }}
+            onDragLeave={() => setDropTarget(false)}
+            onDrop={dropOnModules}
+            className={`min-h-0 flex-1 overflow-auto rounded-md px-2 ${dropTarget ? 'bg-blue-50 ring-2 ring-blue-400' : ''}`}
+          >
+            {(view === 'chat' || view === 'learn') && moduleButton(null, 'Alle Module')}
+            {modules.map((m) => moduleButton(m.id, m.name))}
+            <p className="px-3 py-2 text-xs text-gray-500">Tipp: Einen Ordner aus dem Finder hierher ziehen, dann wird er ein neues Modul.</p>
+          </nav>
+          <button onClick={newModule} className="mx-3 mt-2 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700">
+            + Neues Modul
+          </button>
+        </div>
+        <p role="status" className="px-5 py-3 text-sm text-gray-600">
+          {working > 0
+            ? `Lese Dateien ein … noch ${working}`
+            : counts.error
+              ? `${counts.error} ${counts.error === 1 ? 'Datei' : 'Dateien'} mit Fehler`
+              : counts.done
+                ? 'Alle Dateien durchsuchbar ✓'
+                : ''}
+        </p>
+      </aside>
+
+      <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' ? 'overflow-hidden' : 'overflow-auto'}`}>
+        {settings?.remote_warning && (
+          <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+            ⚠️ {settings.remote_warning}
+          </div>
+        )}
+        {status?.problem && (
+          <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+            {status.problem} <span className="text-sm">Unter „Einstellungen“ → „Verbindung testen“ steht, was zu tun ist.</span>
+          </div>
+        )}
+        {error && (
+          <div role="alert" className="mb-4 flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+            <span className="flex-1">{error}</span>
+            <button onClick={() => setError(null)} aria-label="Meldung schließen" className="px-1">
+              ✕
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="mb-4 flex items-start gap-3 rounded-md bg-blue-50 px-4 py-3 text-blue-800">
+            <span className="flex-1">{notice}</span>
+            <button onClick={() => setNotice(null)} aria-label="Hinweis schließen" className="px-1">
+              ✕
+            </button>
+          </div>
+        )}
+        {busy && (
+          <div role="status" className="mb-4 rounded-md bg-blue-50 px-4 py-3 text-blue-800">
+            {busy}
+          </div>
+        )}
+
+        <div className="min-h-0 flex-1">
+          {view === 'files' &&
+            (fileModule ? (
+              <Files
+                key={fileModule.id}
+                tree={tree}
+                module={fileModule}
+                run={run}
+                upload={upload}
+                notify={setNotice}
+                openFile={(file: FileItem) => setViewing({ file })}
+              />
+            ) : (
+              <div className="mx-auto mt-24 max-w-md text-center text-gray-600">
+                <p className="mb-4 text-lg">Noch keine Module.</p>
+                <p>Lege links ein Modul an, z. B. „Entwicklungspsychologie“, oder ziehe einen ganzen Ordner aus dem Finder auf die Modulliste.</p>
+              </div>
+            ))}
+          {view === 'chat' && (
+            <Chat
+              key={moduleId ?? 'alle'}
+              tree={tree}
+              name={name}
+              moduleId={moduleId}
+              fastMode={settings?.fast_mode ?? false}
+              setFastMode={(on) => {
+                setSettings((s) => s && { ...s, fast_mode: on }) // sofort zeigen, Speichern läuft nebenher
+                send<Settings>('PUT', '/settings', { fast_mode: on }).then(setSettings, (e) => {
+                  setError(e.message)
+                  api<Settings>('/settings').then(setSettings)
+                })
+              }}
+              openSource={(s: Source) => setViewing({ file: { id: s.file_id, name: s.file }, page: s.page })}
+            />
+          )}
+          {view === 'learn' && (
+            <>
+              <nav aria-label="Lernen" className="mx-auto mb-6 flex w-fit gap-1 rounded-lg bg-gray-200 p-1">
+                {LEARN_TABS.map(([t, label]) => (
+                  <button
+                    key={t}
+                    data-tour={`tab-${t}`}
+                    onClick={() => setLearnTab(t)}
+                    aria-current={t === learnTab}
+                    className={`rounded-md px-4 py-1.5 ${t === learnTab ? 'bg-white font-medium shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={openCardSource} />}
+              {learnTab === 'quiz' && <Quiz key={moduleId ?? 'alle'} name={name} moduleId={moduleId} openSource={openCardSource} />}
+              {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={openCardSource} />}
+            </>
+          )}
+          {view === 'search' && <Search key={query} query={query} openSource={openCardSource} />}
+          {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
+        </div>
+      </main>
+
+      {onboarding && settings && (
+        <Onboarding
+          key={onboarding}
+          stage={onboarding}
+          settings={settings}
+          onSaved={setSettings}
+          go={(v, tab) => {
+            setView(v)
+            if (tab) setLearnTab(tab)
+          }}
+          onClose={() => setOnboarding(null)}
+        />
+      )}
+      {viewing && <Viewer file={viewing.file} page={viewing.page} onClose={() => setViewing(null)} />}
+      {dialog}
+    </div>
+  )
+}

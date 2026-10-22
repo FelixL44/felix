@@ -1,0 +1,157 @@
+export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null }
+export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
+export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null }
+export type Tree = { folders: Folder[]; files: FileItem[] }
+export type Kind = 'folder' | 'file'
+export type Upload = { file: File; path: string }
+export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null }
+export type Settings = {
+  provider: 'ollama' | 'openai'
+  ollama_url: string
+  openai_url: string
+  openai_api_key_set: boolean
+  chat_model: string
+  cards_model: string
+  embed_model: string
+  temperature: number
+  num_ctx: number
+  fast_mode: boolean
+  theme: 'system' | 'light' | 'dark'
+  user_name: string
+  onboarded: boolean
+  remote_warning: string | null
+  data_dir: string
+}
+export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string }
+export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; error?: string }
+export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; title: string; created_at: string }
+export type CardSource = { file_id: number; file: string; page: number | null; label: string }
+export type Card = {
+  id: number
+  module_id: number
+  front: string
+  back: string
+  status: 'active' | 'draft'
+  level: number
+  source: CardSource | null
+}
+export type SearchHit = CardSource & { module: string; folder: string; heading: string; text: string; score: number }
+export type Term = { id: number; module_id: number; term: string; definition: string; source: CardSource | null }
+export type QuizQuestion = { question: string; expected: string; source: CardSource }
+export type Grade = { verdict: 'richtig' | 'teilweise' | 'falsch'; feedback: string }
+export type SetupStatus = {
+  ollama: boolean
+  models: { name: string; role: string; size: string | null; installed: boolean }[]
+  pull: { running: boolean; model: string | null; completed: number; total: number; error: string | null }
+}
+export type Job = {
+  id: string
+  kind: 'cards' | 'glossary'
+  file: string
+  module_id: number
+  status: 'waiting' | 'running' | 'done' | 'error'
+  error: string | null
+  created: number
+}
+export type ChatEvent =
+  | { type: 'sources'; sources: Source[] }
+  | { type: 'token'; text: string }
+  | { type: 'done'; message_id: number | null }
+  | { type: 'error'; detail: string }
+
+// Der Header beweist dem Backend, dass die Anfrage von der App kommt (CSRF-Schutz)
+const HEADERS = { 'X-Studirag': '1' }
+
+async function errorOf(res: Response) {
+  const data = await res.json().catch(() => null)
+  return new Error(typeof data?.detail === 'string' ? data.detail : `Fehler ${res.status}`)
+}
+
+export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { ...HEADERS }
+  if (typeof init.body === 'string') headers['Content-Type'] = 'application/json'
+  const res = await fetch('/api' + path, { ...init, headers })
+  if (!res.ok) throw await errorOf(res)
+  return (await res.json()) as T
+}
+
+export const send = <T = unknown>(method: string, path: string, body?: object) =>
+  api<T>(path, { method, body: body && JSON.stringify(body) })
+
+export const rawUrl = (id: number, download = false) => `/api/files/${id}/raw${download ? '?download=1' : ''}`
+
+/** Antwort im Chat als Strom von Ereignissen (eine JSON-Zeile je Ereignis). */
+export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void) {
+  const res = await fetch(`/api/chats/${chatId}/messages`, {
+    method: 'POST',
+    headers: { ...HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+  })
+  if (!res.ok || !res.body) throw await errorOf(res)
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) if (line.trim()) onEvent(JSON.parse(line))
+  }
+}
+
+/** folderId null: oberster Ordner der Pfade wird ein neues Modul. */
+export async function uploadAll(folderId: number | null, items: Upload[], onProgress: (done: number) => void) {
+  // In kleinen Paketen: hält Anfragen klein und zeigt Fortschritt
+  for (let i = 0; i < items.length; i += 10) {
+    const form = new FormData()
+    if (folderId !== null) form.append('folder_id', String(folderId))
+    for (const u of items.slice(i, i + 10)) {
+      form.append('files', u.file)
+      form.append('paths', u.path)
+    }
+    await api('/files', { method: 'POST', body: form })
+    onProgress(Math.min(i + 10, items.length))
+  }
+}
+
+/** Liest Dateien und ganze Ordner aus einem Drop. Muss synchron im Drop-Handler aufgerufen werden. */
+export async function filesFromDrop(dt: DataTransfer): Promise<Upload[]> {
+  const entries = Array.from(dt.items, (i) => i.webkitGetAsEntry()).filter((e) => e !== null)
+  const out: Upload[] = []
+  async function walk(entry: FileSystemEntry, prefix: string) {
+    if (entry.isFile) {
+      const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej))
+      out.push({ file, path: prefix + entry.name })
+    } else if (entry.isDirectory) {
+      const reader = (entry as FileSystemDirectoryEntry).createReader()
+      // readEntries liefert nur ~100 Einträge pro Aufruf, also bis zur leeren Antwort wiederholen
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej))
+        if (!batch.length) break
+        for (const e of batch) await walk(e, prefix + entry.name + '/')
+      }
+    }
+  }
+  for (const e of entries) await walk(e, '')
+  return out
+}
+
+export const filesFromInput = (list: FileList): Upload[] =>
+  Array.from(list, (file) => ({ file, path: file.webkitRelativePath || file.name }))
+
+export const byName = (a: { name: string }, b: { name: string }) =>
+  a.name.localeCompare(b.name, 'de', { numeric: true })
+
+export function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} MB`
+}
+
+/** „Modul / Ordner / Unterordner“ für jede Ordner-ID. */
+export function folderPaths(folders: Folder[]) {
+  const byId = new Map(folders.map((f) => [f.id, f]))
+  const path = (f: Folder): string => (f.parent_id ? `${path(byId.get(f.parent_id)!)} / ${f.name}` : f.name)
+  return new Map(folders.map((f) => [f.id, path(f)]))
+}

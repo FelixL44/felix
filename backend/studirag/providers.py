@@ -1,0 +1,210 @@
+"""Die „Hülle“ ums Sprachmodell: Ollama (Standard) und OpenAI-kompatible Server (LM Studio, llama.cpp, EU-Anbieter).
+
+Ein weiterer Provider braucht nur eine Klasse mit list_models(), chat_stream() und complete_json() und einen Eintrag in PROVIDERS.
+Embeddings laufen immer über Ollama: Beim Indexieren gehen ganze Dokumente an das Modell, die sollen den
+Rechner nie verlassen, auch wenn der Chat einen externen Server nutzt.
+"""
+
+import json
+from collections.abc import Iterator
+
+import httpx
+
+TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts kann Minuten dauern
+SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
+EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
+
+
+class ProviderError(Exception):
+    """Modell nicht erreichbar oder Fehler beim Modell; die Meldung sieht die Nutzerin (HTTP 503)."""
+
+
+class EmbedderUnavailable(ProviderError):
+    """Ollama fehlt oder das Embedding-Modell ist nicht geladen; die Indexierung pausiert."""
+
+
+def short(name: str) -> str:
+    return name.removesuffix(":latest")
+
+
+def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
+    try:
+        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts}, timeout=TIMEOUT)
+    except httpx.TransportError:
+        raise EmbedderUnavailable("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+    if r.status_code == 404:
+        raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Im Terminal laden mit: ollama pull {model}")
+    r.raise_for_status()
+    return r.json()["embeddings"]
+
+
+def _open_stream(url: str, body: dict, headers: dict, unreachable: str) -> tuple[httpx.Client, httpx.Response]:
+    """Startet eine Streaming-Anfrage; Verbindungsfehler werden schon hier zu ProviderError (vor dem ersten Token)."""
+    client = httpx.Client(timeout=TIMEOUT)
+    try:
+        return client, client.send(client.build_request("POST", url, json=body, headers=headers), stream=True)
+    except httpx.TransportError:
+        client.close()
+        raise ProviderError(unreachable) from None
+
+
+def _fail(client: httpx.Client, response: httpx.Response) -> str:
+    """Liest die Fehlermeldung des Servers und schließt die Verbindung."""
+    try:
+        body = response.read().decode(errors="replace")
+        return json.loads(body).get("error", body) if body.startswith("{") else body
+    finally:
+        response.close()
+        client.close()
+
+
+class Ollama:
+    def __init__(self, settings: dict):
+        self.url, self.settings = settings["ollama_url"].rstrip("/"), settings
+
+    def list_models(self) -> list[str]:
+        try:
+            models = httpx.get(f"{self.url}/api/tags", timeout=5).json()["models"]
+        except httpx.TransportError:
+            raise ProviderError("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+        return sorted(short(m["name"]) for m in models if m.get("details", {}).get("family") not in EMBEDDING_FAMILIES)
+
+    def thinks(self, model: str) -> bool:
+        """Kann das Modell „denken“ (z. B. qwen3)? Manche denken immer, auch mit think=false."""
+        try:
+            return "thinking" in httpx.post(f"{self.url}/api/show", json={"model": model}, timeout=10).json().get("capabilities", [])
+        except (httpx.HTTPError, ValueError):
+            return False
+
+    def chat_stream(self, model: str, messages: list[dict]) -> Iterator[str]:
+        body = {
+            "model": model,
+            "messages": messages,
+            "stream": True,
+            # Denkmodelle schreiben ihre Gedanken sonst in die Antwort (qwen3:4b tut das sogar mit think=false).
+            # Mit think=true kommen sie in einem eigenen Feld, das unten verworfen wird.
+            "think": self.thinks(model),
+            "keep_alive": "30m",  # Modell bleibt geladen; Neuladen kostet auf dem Intel-Mac viele Sekunden
+            "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},
+        }
+        client, response = _open_stream(
+            f"{self.url}/api/chat", body, {}, f"Ollama ist nicht erreichbar ({self.url}). Bitte die Ollama-App starten."
+        )
+        if response.status_code == 404:
+            _fail(client, response)
+            raise ProviderError(f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}")
+        if response.status_code != 200:
+            raise ProviderError(f"Ollama meldet einen Fehler: {_fail(client, response)}")
+
+        def tokens():
+            try:
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    if "error" in data:  # z. B. zu wenig Arbeitsspeicher mitten in der Antwort
+                        raise ProviderError(f"Ollama meldet einen Fehler: {data['error']}")
+                    if text := data.get("message", {}).get("content"):  # message.thinking wird nicht gezeigt
+                        yield text
+            finally:
+                response.close()
+                client.close()
+
+        return tokens()
+
+    def complete_json(self, model: str, messages: list[dict], schema: dict) -> dict:
+        """Antwort im vorgegebenen JSON-Schema (Ollama erzwingt das Format beim Erzeugen)."""
+        body = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "think": self.thinks(model),
+            "format": schema,
+            "keep_alive": "30m",
+            "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},
+        }
+        try:
+            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT)
+        except httpx.TransportError:
+            raise ProviderError(f"Ollama ist nicht erreichbar ({self.url}). Bitte die Ollama-App starten.") from None
+        if r.status_code == 404:
+            raise ProviderError(f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}")
+        if r.status_code != 200:
+            raise ProviderError(f"Ollama meldet einen Fehler: {r.text[:300]}")
+        return _parse_json(r.json().get("message", {}).get("content", ""))
+
+
+def _parse_json(text: str) -> dict:
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ProviderError("Das Modell hat keine lesbare Antwort geliefert. Bitte noch einmal versuchen.") from None
+
+
+class OpenAICompatible:
+    def __init__(self, settings: dict):
+        self.url, self.settings = settings["openai_url"].rstrip("/"), settings
+        self.headers = {"Authorization": f"Bearer {settings['openai_api_key']}"} if settings["openai_api_key"] else {}
+        if not self.url:
+            raise ProviderError("Bitte in den Einstellungen die Adresse des Servers eintragen (meist mit /v1 am Ende).")
+
+    def _error(self, status: int, detail: str) -> ProviderError:
+        if status in (401, 403):
+            return ProviderError("Der Server hat die Anmeldung abgelehnt. Bitte den API-Schlüssel prüfen.")
+        if status == 404:
+            return ProviderError("Adresse oder Modell nicht gefunden. Die Adresse endet meist auf /v1.")
+        return ProviderError(f"Der Server meldet einen Fehler: {detail}")
+
+    def list_models(self) -> list[str]:
+        try:
+            r = httpx.get(f"{self.url}/models", headers=self.headers, timeout=10)
+        except httpx.TransportError:
+            raise ProviderError(f"Der Server unter {self.url} ist nicht erreichbar.") from None
+        if r.status_code != 200:
+            raise self._error(r.status_code, r.text)
+        return sorted(m["id"] for m in r.json()["data"])
+
+    def chat_stream(self, model: str, messages: list[dict]) -> Iterator[str]:
+        body = {"model": model, "messages": messages, "stream": True, "temperature": self.settings["temperature"]}
+        client, response = _open_stream(
+            f"{self.url}/chat/completions", body, self.headers, f"Der Server unter {self.url} ist nicht erreichbar."
+        )
+        if response.status_code != 200:
+            raise self._error(response.status_code, _fail(client, response))
+
+        def tokens():
+            try:
+                for line in response.iter_lines():  # Server-Sent Events: „data: {…}“, Ende mit „data: [DONE]“
+                    if not line.startswith("data: ") or line == "data: [DONE]":
+                        continue
+                    choices = json.loads(line[6:]).get("choices") or [{}]
+                    if text := choices[0].get("delta", {}).get("content"):
+                        yield text
+            finally:
+                response.close()
+                client.close()
+
+        return tokens()
+
+
+    def complete_json(self, model: str, messages: list[dict], schema: dict) -> dict:
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": self.settings["temperature"],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "antwort", "schema": schema}},
+        }
+        try:
+            r = httpx.post(f"{self.url}/chat/completions", json=body, headers=self.headers, timeout=SLOW_TIMEOUT)
+        except httpx.TransportError:
+            raise ProviderError(f"Der Server unter {self.url} ist nicht erreichbar.") from None
+        if r.status_code != 200:
+            raise self._error(r.status_code, r.text[:300])
+        return _parse_json(r.json()["choices"][0]["message"]["content"])
+
+
+PROVIDERS = {"ollama": Ollama, "openai": OpenAICompatible}
+
+
+def get_provider(settings: dict):
+    return PROVIDERS[settings["provider"]](settings)

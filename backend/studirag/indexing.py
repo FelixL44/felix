@@ -1,0 +1,308 @@
+"""Indexierung im Hintergrund.
+
+Ablauf je Datei: Docling liest sie in einem Kindprozess (Absturz oder Speicherleck reißt die App
+nicht mit), zerlegt sie in Chunks, Ollama berechnet Embeddings, LanceDB speichert sie.
+Die Warteschlange ist die Spalte files.status, sie überlebt also Neustarts.
+"""
+
+import logging
+import multiprocessing
+import os
+import sys
+import threading
+from collections.abc import Callable
+from concurrent.futures import Executor, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from io import BytesIO
+from pathlib import Path
+
+from .db import connect
+from .providers import EmbedderUnavailable
+from .search import Index
+from .storage import NotFound, Store, file_sha256
+
+log = logging.getLogger("studirag.indexing")
+
+TOKENIZER = "BAAI/bge-m3"  # zählt Tokens so wie das Embedding-Modell
+MAX_TOKENS = 500  # Spezifikation: ca. 500–800; 500 und 800 treffen gleich gut, 500 hält Chat-Prompts kürzer
+OVERLAP_CHARS = 300  # Ende des vorigen Chunks, wenn ein langer Abschnitt auf derselben Seite geteilt wird
+EMBED_BATCH = 16
+LEGACY_OFFICE = {".doc", ".ppt", ".xls"}
+
+
+class IndexingError(Exception):
+    """Problem mit einer einzelnen Datei; die Meldung sieht die Nutzerin."""
+
+
+class SetupMissing(Exception):
+    """Lesemodelle fehlen; die Indexierung pausiert, bis die Einrichtung gelaufen ist."""
+
+
+def models_dir() -> Path:
+    from docling.datamodel.settings import settings
+
+    return settings.cache_dir / "models"
+
+
+# --- Läuft im Kindprozess ----------------------------------------------------
+
+_tools = None
+
+
+def _load_tools():
+    global _tools
+    if _tools is None:
+        from docling.chunking import HybridChunker
+        from docling.datamodel.base_models import InputFormat
+        from docling.datamodel.pipeline_options import OcrMacOptions, PdfPipelineOptions, RapidOcrOptions
+        from docling.document_converter import DocumentConverter, ImageFormatOption, PdfFormatOption
+        from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+
+        if not models_dir().exists():
+            raise SetupMissing("Die Lesemodelle fehlen. Bitte einmal die Einrichtung ausführen: uv run studirag --setup")
+        # macOS: Apples Texterkennung (lokal, sehr gut bei Umlauten)
+        # shortcut: anderswo RapidOCR, das Umlaute schlechter erkennt; für Windows ggf. EasyOCR (de/en) nachrüsten
+        ocr = OcrMacOptions(lang=["de-DE", "en-US"]) if sys.platform == "darwin" else RapidOcrOptions()
+        options = PdfPipelineOptions(artifacts_path=models_dir(), ocr_options=ocr, document_timeout=1800)
+        converter = DocumentConverter(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(pipeline_options=options),
+                InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
+            }
+        )
+        try:
+            tokenizer = HuggingFaceTokenizer.from_pretrained(TOKENIZER, max_tokens=MAX_TOKENS)
+        except OSError:
+            raise SetupMissing("Der Tokenizer fehlt. Bitte einmal die Einrichtung ausführen: uv run studirag --setup") from None
+        # merge_peers=False: Docling würde sonst über Seitengrenzen hinweg zusammenfassen → falsche Seitenzahl
+        _tools = converter, HybridChunker(tokenizer=tokenizer, merge_peers=False), tokenizer
+    return _tools
+
+
+def _convert(converter, path: Path):
+    from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
+    from docling.datamodel.base_models import ConversionStatus, DocumentStream
+
+    suffix = path.suffix.lower()
+    if suffix in LEGACY_OFFICE and get_libreoffice_cmd() is None:
+        raise IndexingError(
+            "Alte Office-Datei: Zum Durchsuchen bitte LibreOffice installieren (libreoffice.org) "
+            "oder die Datei in Word/PowerPoint/Excel im neuen Format (.docx/.pptx/.xlsx) speichern."
+        )
+    source: Path | DocumentStream = path
+    if suffix == ".txt":  # Docling kennt kein reines Textformat; Markdown passt
+        raw = path.read_bytes()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")  # ältere Windows-Textdateien
+        source = DocumentStream(name=path.stem + ".md", stream=BytesIO(text.encode()))
+    try:
+        result = converter.convert(source, raises_on_error=False)
+    except Exception:
+        log.exception("Docling konnte %s nicht lesen", path)
+        result = None
+    if result is None or result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
+        raise IndexingError("Die Datei konnte nicht gelesen werden. Vielleicht ist sie beschädigt oder passwortgeschützt.")
+    if result.status == ConversionStatus.PARTIAL_SUCCESS:
+        log.warning("Nur teilweise gelesen: %s (%s)", path, [e.error_message for e in result.errors])
+    return result.document
+
+
+def _tail(text: str) -> str:
+    tail = text[-OVERLAP_CHARS:]
+    cut = tail.find(". ")  # an einer Satzgrenze beginnen, wenn möglich
+    return tail[cut + 2 :] if 0 <= cut < len(tail) - 2 else tail
+
+
+def process_document(path: str, sha: str, cache_dir: str) -> list[dict]:
+    """Liest eine Datei und zerlegt sie in Chunks {page, heading, text}. Ergebnis von Docling wird je Hash gecacht."""
+    from docling_core.types.doc import DoclingDocument, ImageRefMode
+
+    converter, chunker, tokenizer = _load_tools()
+    cache = Path(cache_dir) / f"{sha}.json"
+    if cache.exists():
+        doc = DoclingDocument.load_from_json(cache)
+    else:
+        doc = _convert(converter, Path(path))
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        part = cache.with_suffix(".part")
+        doc.save_as_json(part, image_mode=ImageRefMode.PLACEHOLDER)
+        os.replace(part, cache)
+
+    # Kleine Stücke zusammenfassen, aber nur innerhalb derselben Seite und desselben Abschnitts
+    pieces: list[list] = []  # [seite, überschriften, text]
+    for ch in chunker.chunk(doc):
+        pages = sorted({p.page_no for item in ch.meta.doc_items for p in item.prov})
+        page, headings = (pages[0] if pages else None), (ch.meta.headings or [])
+        last = pieces[-1] if pieces else None
+        if last and last[:2] == [page, headings] and tokenizer.count_tokens(f"{last[2]}\n{ch.text}") <= MAX_TOKENS:
+            last[2] += f"\n{ch.text}"
+        else:
+            pieces.append([page, headings, ch.text])
+
+    chunks, prev = [], None
+    for page, headings, text in pieces:
+        body = text
+        if prev and prev[:2] == (page, headings):
+            # Überlappung nur innerhalb einer Seite: sonst zeigte das Zitat auf die falsche Seite
+            body = f"…{_tail(prev[2])}\n{text}"
+        chunks.append({"page": page, "heading": " › ".join(headings), "text": "\n".join([*headings, body])})
+        prev = (page, headings, text)
+    return chunks
+
+
+def document_pages(cache: Path) -> list[dict]:
+    """Text je Seite/Folie für die Ansicht von Office-Dateien; ohne Seiten (DOCX, Markdown) als Ganzes."""
+    from docling_core.types.doc import DoclingDocument
+
+    doc = DoclingDocument.load_from_json(cache)
+    if not doc.pages:
+        return [{"page": None, "text": doc.export_to_markdown()}]
+    return [{"page": p, "text": doc.export_to_markdown(page_no=p)} for p in sorted(doc.pages)]
+
+
+# --- Läuft in der App ----------------------------------------------------------
+
+
+class Indexer:
+    def __init__(
+        self,
+        db_path: Path,
+        root: Path,
+        cache_dir: Path,
+        index: Index,
+        embed: Callable[[list[str]], list[list[float]]],
+        executor: Executor | None = None,  # Tests übergeben einen, der direkt im Prozess läuft
+    ):
+        self.db_path, self.root, self.cache_dir, self.index, self.embed = db_path, root, cache_dir, index, embed
+        self._executor = executor
+        self.problem: str | None = None  # globales Hindernis (z. B. Ollama aus), sichtbar über /api/status
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        conn = connect(self.db_path)
+        with conn:  # App wurde mitten in einer Datei beendet → noch einmal
+            conn.execute("UPDATE files SET status = 'pending' WHERE status = 'processing'")
+        conn.close()
+        self._thread = threading.Thread(target=self._loop, name="indexer", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if isinstance(self._executor, ProcessPoolExecutor):
+            _kill(self._executor)
+        if self._thread:
+            self._thread.join(timeout=10)
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def reindex_all(self) -> None:
+        """Nach Wechsel des Embedding-Modells: Index leeren, alles neu einbetten (Docling-Cache spart das Lesen)."""
+        self.index.reset()
+        conn = connect(self.db_path)
+        with conn:
+            conn.execute("UPDATE files SET status = 'pending', error = NULL WHERE status IN ('done', 'error', 'processing')")
+        conn.close()
+        self.wake()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            if self.drain():
+                self.index.optimize()
+            self._wake.wait(timeout=15 if self.problem else None)  # bei Problem regelmäßig neu versuchen
+            self._wake.clear()
+
+    def drain(self) -> int:
+        """Arbeitet alle wartenden Dateien ab; gibt die Anzahl verarbeiteter zurück."""
+        conn = connect(self.db_path)
+        done = 0
+        try:
+            while not self._stop.is_set():
+                with conn:
+                    row = conn.execute(
+                        """UPDATE files SET status = 'processing', error = NULL
+                           WHERE id = (SELECT id FROM files WHERE status = 'pending' ORDER BY id LIMIT 1)
+                           RETURNING id"""
+                    ).fetchone()
+                if row is None:
+                    break
+                try:
+                    self._index_file(conn, row["id"])
+                except (EmbedderUnavailable, SetupMissing) as e:
+                    self.problem = str(e)
+                    self._set(conn, row["id"], "pending", None)
+                    break
+                done += 1
+        finally:
+            conn.close()
+        return done
+
+    def _index_file(self, conn, file_id: int) -> None:
+        try:
+            _, path = Store(conn, self.root).file(file_id)
+            generation = self.index.generation
+            sha = file_sha256(path)
+            chunks = self._pool().submit(process_document, str(path), sha, str(self.cache_dir)).result()
+            if not chunks:
+                raise IndexingError("Kein Text gefunden. Die Datei ist leer oder enthält nur Bilder ohne erkennbaren Text.")
+            vectors: list[list[float]] = []
+            for i in range(0, len(chunks), EMBED_BATCH):
+                vectors += self.embed([c["text"] for c in chunks[i : i + EMBED_BATCH]])
+            self.problem = None
+            if not self.index.replace(file_id, chunks, vectors, generation):
+                return  # Index wurde inzwischen geleert; reindex_all hat die Datei schon wieder eingereiht
+            with conn:  # nur wenn niemand den Status inzwischen zurückgesetzt hat (Datei geändert)
+                conn.execute("UPDATE files SET status = 'done', sha256 = ? WHERE id = ? AND status = 'processing'", (sha, file_id))
+            if conn.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone() is None:
+                self.index.delete([file_id])  # während der Verarbeitung gelöscht
+        except NotFound:
+            pass  # inzwischen gelöscht
+        except FileNotFoundError:
+            self._set(conn, file_id, "error", "Die Datei wurde außerhalb der App verschoben oder gelöscht. Bitte „Neu einlesen“.")
+        except IndexingError as e:
+            self._set(conn, file_id, "error", str(e))
+        except BrokenProcessPool:
+            self._executor = None  # nächster Versuch mit frischem Kindprozess
+            self._set(conn, file_id, "error", "Beim Lesen ist das Programm abgestürzt, vermutlich zu wenig Arbeitsspeicher. „Erneut versuchen“ startet einen neuen Versuch.")
+        except (EmbedderUnavailable, SetupMissing):
+            raise
+        except Exception:
+            log.exception("Indexierung von Datei %s fehlgeschlagen", file_id)
+            self._set(conn, file_id, "error", "Unerwarteter Fehler beim Indexieren. Details stehen im Protokoll.")
+
+    def _set(self, conn, file_id: int, status: str, error: str | None) -> None:
+        with conn:
+            conn.execute("UPDATE files SET status = ?, error = ? WHERE id = ?", (status, error, file_id))
+
+    def _pool(self) -> Executor:
+        if self._executor is None:
+            self._executor = ProcessPoolExecutor(
+                max_workers=1,
+                mp_context=multiprocessing.get_context("spawn"),
+                max_tasks_per_child=25,  # Docling gibt Speicher nicht vollständig frei; regelmäßig frischer Prozess
+            )
+        return self._executor
+
+
+def _kill(pool: ProcessPoolExecutor) -> None:
+    # shortcut: _processes ist privat, aber der einzige Weg, einen laufenden Docling-Job beim Beenden abzubrechen
+    for process in list(getattr(pool, "_processes", {}).values()):
+        process.terminate()
+    pool.shutdown(wait=False, cancel_futures=True)
+
+
+def setup_models() -> None:
+    """Einmalige Einrichtung mit Internet: Lesemodelle und Tokenizer. Die Modelle in Ollama lädt Félix danach in der App."""
+    from docling.utils.model_downloader import download_models
+    from huggingface_hub import snapshot_download
+
+    print("Lade die Lesemodelle für PDFs und Bilder …")
+    download_models(progress=True, with_code_formula=False, with_picture_classifier=False, with_rapidocr=sys.platform != "darwin")
+    print("Lade den Tokenizer …")
+    snapshot_download(TOKENIZER, allow_patterns=["tokenizer*", "sentencepiece*", "special_tokens_map.json", "config.json"])
+    print("Fertig.")

@@ -1,0 +1,47 @@
+[project]
+name = "studirag"
+version = "0.1.0"
+description = "Lokaler Studienassistent"
+requires-python = "==3.12.*"
+dependencies = [
+    "docling>=2.141.0",
+    "fastapi>=0.156.8",
+    "httpx>=0.28.1",
+    "lancedb>=0.40.0 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "lancedb>=0.25.3,<0.26 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",  # neuere Versionen gibt es für Intel-Macs nicht
+    "numpy<2 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",  # PyTorch 2.2.2 (letzte Intel-Mac-Version) braucht numpy 1.x
+    "numpy>=2 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "transformers<5 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",  # transformers 5 verlangt PyTorch >= 2.4 und schaltet es sonst still ab
+    "pyarrow<26 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",  # ab 26 verlangt pyarrow zur Laufzeit numpy 2 (ohne es zu deklarieren)
+    "ocrmac>=1.0.1 ; sys_platform == 'darwin'",
+    "python-multipart>=0.0.32",
+    "pywebview>=6.2.1",
+    "send2trash>=2.1.0",
+    "uvicorn>=0.54.0",
+]
+
+[project.scripts]
+studirag = "studirag.main:run"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: echte Indexierung mit Docling (lädt Modelle, dauert)"]
+
+[dependency-groups]
+dev = [
+    "fpdf2>=2.8.9",
+    "httpx2>=2.16.0",
+    "pytest>=9.1.1",
+]
+
+[tool.uv]
+# Die Lock-Datei muss auf allen Zielrechnern installierbar sein, auch auf dem Intel-Mac der Schwester
+required-environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]

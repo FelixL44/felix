@@ -1,0 +1,153 @@
+import { useMemo, useState, type ChangeEvent } from 'react'
+import { byName, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Folder, type Kind, type Tree, type Upload } from './api'
+import { useDialog } from './Dialog'
+import { DRAG_TYPE, FolderTree, type Actions } from './FolderTree'
+
+export const button =
+  'rounded-md border border-gray-300 bg-white px-3 py-1.5 hover:bg-gray-100 focus-within:outline-2 focus-within:outline-blue-500'
+
+function group<T extends { name: string }, K>(items: T[], key: (t: T) => K) {
+  const map = new Map<K, T[]>()
+  for (const item of [...items].sort(byName)) {
+    const list = map.get(key(item))
+    if (list) list.push(item)
+    else map.set(key(item), [item])
+  }
+  return map
+}
+
+type Props = {
+  tree: Tree
+  module: Folder
+  run: (action: () => Promise<unknown>) => Promise<void>
+  upload: (folderId: number, items: Upload[]) => Promise<void>
+  openFile: (file: FileItem) => void
+  notify: (text: string) => void
+}
+
+export function Files({ tree, module, run, upload, openFile, notify }: Props) {
+  const [open, setOpen] = useState(new Set<number>())
+  const { ask, dialog } = useDialog()
+
+  const folders = useMemo(() => group(tree.folders, (f) => f.parent_id), [tree.folders])
+  const files = useMemo(() => group(tree.files, (f) => f.folder_id), [tree.files])
+  const paths = useMemo(() => folderPaths(tree.folders), [tree.folders])
+  const descendants = (id: number): number[] => [id, ...(folders.get(id) ?? []).flatMap((f) => descendants(f.id))]
+
+  const openFolder = (id: number) => setOpen((o) => new Set(o).add(id))
+  const toggle = (id: number) =>
+    setOpen((o) => {
+      const next = new Set(o)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+
+  async function uploadInto(folderId: number, items: Upload[]) {
+    await upload(folderId, items)
+    openFolder(folderId)
+  }
+
+  const moveTo = (kind: Kind, id: number, folderId: number) =>
+    run(() => send('PATCH', `/${kind}s/${id}`, kind === 'file' ? { folder_id: folderId } : { parent_id: folderId }))
+
+  const actions: Actions = {
+    openFile,
+    retry: (file) => run(() => send('POST', `/files/${file.id}/retry`)),
+    async makeCards(file) {
+      const count = await ask({
+        title: `Karteikarten aus „${file.name}“`,
+        message: 'Félix schlägt Karten vor, du prüfst sie danach im Bereich „Karten“ unter „Vorschläge“. Das läuft im Hintergrund.',
+        options: ['5', '10', '20'].map((n) => ({ value: n, label: `${n} Karten` })),
+        confirm: 'Erstellen',
+      })
+      if (!count) return
+      await run(() => send('POST', '/cards/generate', { file_id: file.id, count: Number(count) }))
+      notify(`Félix erstellt Karteikarten aus „${file.name}“. Du findest sie gleich unter „Karten“ → „Vorschläge“.`)
+    },
+    async newFolder(parent) {
+      const name = await ask({ title: `Neuer Ordner in „${parent.name}“`, input: '', confirm: 'Anlegen' })
+      if (!name) return
+      await run(() => send('POST', '/folders', { name, parent_id: parent.id }))
+      openFolder(parent.id)
+    },
+    async rename(kind, item) {
+      const name = await ask({ title: 'Umbenennen', input: item.name, confirm: 'Umbenennen' })
+      if (name && name !== item.name) await run(() => send('PATCH', `/${kind}s/${item.id}`, { name }))
+    },
+    async move(kind, item) {
+      const exclude = new Set(kind === 'folder' ? descendants(item.id) : [])
+      const options = tree.folders
+        .filter((f) => !exclude.has(f.id))
+        .map((f) => ({ value: String(f.id), label: paths.get(f.id)! }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'de'))
+      const target = await ask({ title: `„${item.name}“ verschieben nach`, options, confirm: 'Verschieben' })
+      if (target) await moveTo(kind, item.id, Number(target))
+    },
+    async remove(kind, item) {
+      const count = kind === 'folder' ? descendants(item.id).reduce((n, id) => n + (files.get(id)?.length ?? 0), 0) : 0
+      let message =
+        kind === 'file'
+          ? `„${item.name}“ wird in den Papierkorb verschoben.`
+          : `„${item.name}“ und ${count === 1 ? 'eine Datei' : `${count} Dateien`} darin werden in den Papierkorb verschoben.`
+      message += ' Dort kannst du sie wiederherstellen.'
+      if (kind === 'folder' && (item as Folder).parent_id === null) message += ' Die Chats dieses Moduls werden endgültig gelöscht.'
+      const ok = await ask({ title: 'Löschen?', message, confirm: 'In den Papierkorb', danger: true })
+      if (ok !== null) await run(() => send('DELETE', `/${kind}s/${item.id}`))
+    },
+    drop(folderId, e) {
+      e.preventDefault()
+      e.stopPropagation()
+      const moved = e.dataTransfer.getData(DRAG_TYPE)
+      if (moved) {
+        const { kind, id } = JSON.parse(moved) as { kind: Kind; id: number }
+        if (!(kind === 'folder' && id === folderId)) moveTo(kind, id, folderId)
+        return
+      }
+      filesFromDrop(e.dataTransfer).then((items) => uploadInto(folderId, items))
+    },
+  }
+
+  const fromInput = (e: ChangeEvent<HTMLInputElement>) => {
+    const items = e.target.files ? filesFromInput(e.target.files) : []
+    e.target.value = ''
+    uploadInto(module.id, items)
+  }
+
+  return (
+    <div className="min-h-full" onDragOver={(e) => e.preventDefault()} onDrop={(e) => actions.drop(module.id, e)}>
+      <header className="mb-6 flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto text-2xl font-semibold">{module.name}</h2>
+        <button className={button} onClick={() => actions.rename('folder', module)}>
+          Umbenennen
+        </button>
+        <button className={button} onClick={() => actions.remove('folder', module)}>
+          Modul löschen
+        </button>
+      </header>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <button className={button} onClick={() => actions.newFolder(module)}>
+          Neuer Ordner
+        </button>
+        <label className={`${button} cursor-pointer`}>
+          Dateien hochladen
+          <input type="file" multiple className="sr-only" onChange={fromInput} />
+        </label>
+        <label className={`${button} cursor-pointer`}>
+          Ordner hochladen
+          <input type="file" className="sr-only" onChange={fromInput} {...{ webkitdirectory: '' }} />
+        </label>
+        <button className={button} onClick={() => run(() => send('POST', '/rescan'))} title="Änderungen übernehmen, die im Finder gemacht wurden">
+          Neu einlesen
+        </button>
+      </div>
+
+      <section className="rounded-lg border border-gray-200 bg-white p-2">
+        <FolderTree parentId={module.id} folders={folders} files={files} open={open} toggle={toggle} actions={actions} />
+      </section>
+      <p className="mt-4 rounded-lg border-2 border-dashed border-gray-300 p-6 text-center text-gray-500">
+        Dateien oder ganze Ordner hierher ziehen. Auf einen Ordner gezogen, landen sie direkt dort.
+      </p>
+      {dialog}
+    </div>
+  )
+}

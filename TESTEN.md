@@ -1,0 +1,44 @@
+# Félix. testen – Checkliste
+
+Danke fürs Testen! Bitte einfach von oben nach unten durchgehen und notieren, was **nicht** klappt oder seltsam ist
+(am besten mit Bildschirmfoto). Nimm eigene Dateien oder frei verfügbare Paper, z. B. von [psyarxiv.com](https://psyarxiv.com).
+
+Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mit …) und die **Uhrzeit**, wann du anfängst.
+
+## 1. Einrichtung
+- [ ] ZIP entpacken, Ordner **Felix** z. B. in „Dokumente“ legen.
+- [ ] Einrichtung wie im README, Abschnitt 1 (Mac: **Einrichten.command**, Windows: **Einrichten.bat**).
+- [ ] Öffnet sich Félix danach von selbst? Fragt er nach deinem Namen?
+- [ ] Führt er dich verständlich durch Ollama und das Laden der Modelle? Merkt er von selbst, wenn Ollama läuft?
+- [ ] Rundgang: Zeigt er bei jedem Schritt auf die richtige Stelle? Ist irgendwo etwas verdeckt oder unklar?
+- [ ] Wie lange hat die ganze Einrichtung gedauert?
+- [ ] Mac: Startet **Félix.** später per Doppelklick in einem eigenen Fenster? Erscheint das Symbol im Dock?
+- [ ] Windows: Öffnet **start.bat** den Browser mit Félix?
+
+## 2. Dateien
+- [ ] Modul anlegen, eine PDF hineinziehen, einen ganzen Ordner hineinziehen.
+- [ ] Einen ganzen Ordner auf die **Modulliste** links ziehen: wird er ein neues Modul?
+- [ ] Unten links „Lese Dateien ein …“, danach „Alle Dateien durchsuchbar ✓“. Wie lange für wie viele Seiten?
+- [ ] Datei anklicken: öffnet sie sich? Umbenennen, verschieben, löschen (landet im Papierkorb?).
+
+## 3. Chat
+- [ ] Eine Frage zu deinen Dateien: Stimmt die Antwort? Öffnet ein Klick auf eine Quelle die richtige Seite?
+- [ ] Eine Frage, die nicht in den Dateien steht: Sagt Félix, dass es nichts gefunden hat?
+- [ ] Wie lange bis zum ersten Wort? Mit und ohne **Schnellmodus**.
+
+## 4. Suchen und Lernen
+- [ ] Suchfeld oben links: Findet es die richtigen Stellen?
+- [ ] **Lernen → Karteikarten**: „Aus Datei erstellen“, Vorschläge prüfen und übernehmen, eine Runde lernen.
+- [ ] **Lernen → Frag mich ab**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
+- [ ] **Lernen → Glossar**: „Aus Datei sammeln“. Sind die Begriffe und Erklärungen brauchbar?
+
+## 5. Rest
+- [ ] **Einstellungen → Verbindung testen**: Was steht da?
+- [ ] **Einstellungen → Darstellung → Dunkel**: Ist alles gut lesbar?
+- [ ] App schließen und neu starten: Ist alles noch da?
+- [ ] Optional: **Tempotest.command** (Mac) und die Zeile mit `TEMPOTEST` notieren.
+
+## Was du zurückmeldest
+- Was nicht geklappt hat, mit Bildschirmfoto.
+- Die gemessenen Zeiten (Einrichtung, Einlesen, erste Antwort).
+- Mac: bei Problemen die Datei `~/Library/Logs/Felix.log` (Finder → Gehe zu → Gehe zum Ordner …).

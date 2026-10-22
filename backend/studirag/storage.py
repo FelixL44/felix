@@ -1,0 +1,348 @@
+"""Ablage: hält Ordnerbaum in SQLite und Dateien auf der Platte synchron.
+
+Muster für jede Änderung: DB-Änderung und Dateisystem-Operation in einer Transaktion,
+die Dateisystem-Operation zuletzt. Schlägt sie fehl, wird die DB zurückgerollt.
+"""
+
+import hashlib
+import os
+import shutil
+import sqlite3
+import unicodedata
+from pathlib import Path
+from typing import BinaryIO
+
+from send2trash import send2trash
+
+trash = send2trash  # in Tests ersetzt, damit der echte Papierkorb sauber bleibt
+
+DEFAULT_FOLDERS = ("Vorlesungsfolien", "Paper", "Notizen")
+FORBIDDEN = set('/\\:*?"<>|')  # auch Windows-verbotene Zeichen, damit der Ordner portabel bleibt
+# .doc/.ppt/.xls wandelt Docling selbst per LibreOffice um, falls installiert
+SEARCHABLE = {
+    ".pdf", ".docx", ".pptx", ".xlsx", ".doc", ".ppt", ".xls",
+    ".html", ".htm", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg",
+}  # fmt: skip
+
+
+def status_for(name: str) -> str:
+    """Startstatus einer neuen Datei: andere Formate werden gespeichert, aber nicht durchsucht."""
+    return "pending" if Path(name).suffix.lower() in SEARCHABLE else "unsupported"
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+
+class UserError(Exception):
+    status = 400
+
+
+class NotFound(UserError):
+    status = 404
+
+
+class Conflict(UserError):
+    status = 409
+
+
+def is_ignored(name: str) -> bool:
+    """Versteckte Dateien (.DS_Store) und Office-Sperrdateien (~$…) gehören nicht in die Ablage."""
+    return name.startswith((".", "~$"))
+
+
+def clean_name(name: str, fix: bool = False) -> str:
+    """Prüft einen Namen; fix=True ersetzt verbotene Zeichen (für Uploads statt Ablehnung)."""
+    # NFC, weil macOS Umlaute teils zerlegt (NFD) liefert und Vergleiche sonst scheitern
+    name = unicodedata.normalize("NFC", name).strip()
+    if fix:
+        name = "".join("_" if c in FORBIDDEN or ord(c) < 32 else c for c in name).rstrip(". ")
+    if (
+        not name
+        or name.startswith(".")
+        or name.endswith(".")
+        or len(name.encode()) > 255
+        or any(c in FORBIDDEN or ord(c) < 32 for c in name)
+    ):
+        raise UserError(
+            f"„{name}“ ist kein gültiger Name. Nicht erlaubt sind / \\ : * ? \" < > | "
+            "sowie ein Punkt am Anfang oder Ende."
+        )
+    return name
+
+
+def _move(src: Path, dst: Path) -> None:
+    # samefile erlaubt reine Groß/Klein-Umbenennung auf macOS/Windows; os.rename würde sonst überschreiben
+    if dst.exists() and not os.path.samefile(src, dst):
+        raise Conflict(f"„{dst.name}“ gibt es dort schon.")
+    os.rename(src, dst)
+
+
+class Store:
+    def __init__(self, conn: sqlite3.Connection, root: Path):
+        self.conn = conn
+        self.root = root  # <Datenverzeichnis>/Module
+
+    # --- Lesen ---------------------------------------------------------------
+
+    def tree(self) -> dict:
+        return {
+            "folders": [dict(r) for r in self.conn.execute("SELECT id, parent_id, name, chat_model FROM folders")],
+            "files": [
+                dict(r) for r in self.conn.execute("SELECT id, folder_id, name, size, status, error FROM files")
+            ],
+        }
+
+    def folder(self, folder_id: int) -> sqlite3.Row:
+        row = self.conn.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
+        if row is None:
+            raise NotFound("Ordner nicht gefunden.")
+        return row
+
+    def folder_path(self, folder_id: int | None) -> Path:
+        if folder_id is None:
+            return self.root
+        names = self.conn.execute(
+            """WITH RECURSIVE up(id, parent_id, name, depth) AS (
+                   SELECT id, parent_id, name, 0 FROM folders WHERE id = ?
+                   UNION ALL
+                   SELECT f.id, f.parent_id, f.name, up.depth + 1 FROM folders f JOIN up ON f.id = up.parent_id)
+               SELECT name FROM up ORDER BY depth DESC""",
+            (folder_id,),
+        ).fetchall()
+        if not names:
+            raise NotFound("Ordner nicht gefunden.")
+        return self.root.joinpath(*(r["name"] for r in names))
+
+    def file(self, file_id: int) -> tuple[sqlite3.Row, Path]:
+        row = self.conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
+        if row is None:
+            raise NotFound("Datei nicht gefunden.")
+        return row, self.folder_path(row["folder_id"]) / row["name"]
+
+    def _descendants(self, folder_id: int) -> set[int]:
+        rows = self.conn.execute(
+            """WITH RECURSIVE down(id) AS (
+                   SELECT ? UNION ALL SELECT f.id FROM folders f JOIN down ON f.parent_id = down.id)
+               SELECT id FROM down""",
+            (folder_id,),
+        )
+        return {r["id"] for r in rows}
+
+    def module_of(self, folder_id: int) -> int:
+        self.folder(folder_id)
+        return self.conn.execute(
+            """WITH RECURSIVE up(id, parent_id) AS (
+                   SELECT id, parent_id FROM folders WHERE id = ?
+                   UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+               SELECT id FROM up WHERE parent_id IS NULL""",
+            (folder_id,),
+        ).fetchone()["id"]
+
+    def set_chat_model(self, folder_id: int, model: str | None) -> None:
+        """Eigenes Chat-Modell für ein Modul; None = Standard aus den Einstellungen."""
+        if self.folder(folder_id)["parent_id"] is not None:
+            raise UserError("Ein eigenes Chat-Modell gibt es nur für ganze Module.")
+        with self.conn:
+            self.conn.execute("UPDATE folders SET chat_model = ? WHERE id = ?", (model or None, folder_id))
+
+    def file_ids_under(self, folder_id: int) -> list[int]:
+        """Alle Dateien eines Ordners oder Moduls, Unterordner eingeschlossen (Suchbereich)."""
+        self.folder(folder_id)
+        ids = self._descendants(folder_id)
+        rows = self.conn.execute(f"SELECT id FROM files WHERE folder_id IN ({','.join('?' * len(ids))})", list(ids))
+        return [r["id"] for r in rows]
+
+    # --- Ordner und Module ---------------------------------------------------
+
+    def create_folder(self, parent_id: int | None, name: str, defaults: bool = True) -> int:
+        """parent_id=None legt ein Modul an, mit defaults=True inklusive Standardordnern."""
+        name = clean_name(name)
+        target = self.folder_path(parent_id) / name
+        if target.exists():
+            raise Conflict(f"„{name}“ gibt es dort schon.")
+        try:
+            with self.conn:
+                folder_id = self._insert_folder(parent_id, name)
+                target.mkdir()
+                if parent_id is None and defaults:
+                    for sub in DEFAULT_FOLDERS:
+                        self._insert_folder(folder_id, sub)
+                        (target / sub).mkdir()
+        except sqlite3.IntegrityError:
+            raise Conflict(f"„{name}“ gibt es dort schon.") from None
+        return folder_id
+
+    def _insert_folder(self, parent_id: int | None, name: str) -> int:
+        return self.conn.execute(
+            "INSERT INTO folders (parent_id, name) VALUES (?, ?)", (parent_id, name)
+        ).lastrowid
+
+    def update_folder(self, folder_id: int, name: str | None, parent_id: int | None) -> None:
+        row = self.folder(folder_id)
+        if parent_id is not None:
+            if row["parent_id"] is None:
+                raise UserError("Module können nicht verschoben werden.")
+            self.folder(parent_id)
+            if parent_id in self._descendants(folder_id):
+                raise UserError("Ein Ordner kann nicht in sich selbst verschoben werden.")
+        new_name = clean_name(name) if name is not None else row["name"]
+        new_parent = parent_id if parent_id is not None else row["parent_id"]
+        src = self.folder_path(folder_id)
+        dst = self.folder_path(new_parent) / new_name
+        try:
+            with self.conn:
+                self.conn.execute(
+                    "UPDATE folders SET name = ?, parent_id = ? WHERE id = ?", (new_name, new_parent, folder_id)
+                )
+                _move(src, dst)
+        except sqlite3.IntegrityError:
+            raise Conflict(f"„{new_name}“ gibt es dort schon.") from None
+
+    def delete_folder(self, folder_id: int) -> None:
+        path = self.folder_path(folder_id)
+        with self.conn:
+            self.conn.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
+            trash(str(path))
+
+    # --- Dateien -------------------------------------------------------------
+
+    def save_upload(self, folder_id: int | None, rel_path: str, data: BinaryIO) -> int | None:
+        """Speichert eine hochgeladene Datei; rel_path darf Unterordner enthalten (Ordner-Upload).
+
+        folder_id=None: der oberste Ordner in rel_path wird zum Modul (ohne Standardordner,
+        die mitgebrachte Struktur hat Vorrang). Gibt None zurück, wenn die Datei bewusst
+        übersprungen wird (.DS_Store, `..` usw.).
+        """
+        parts = [p for p in rel_path.replace("\\", "/").split("/") if p]
+        if not parts or any(is_ignored(p) for p in parts):
+            return None
+        *dirs, name = (clean_name(p, fix=True) for p in parts)
+        if folder_id is None and not dirs:
+            raise UserError("Einzelne Dateien bitte in ein Modul hochladen. Nur ganze Ordner werden zu einem neuen Modul.")
+        if folder_id is not None:
+            self.folder(folder_id)
+        for d in dirs:
+            # Get-or-create, weil ein Ordner-Upload in mehreren Anfragen ankommt
+            row = self.conn.execute(
+                "SELECT id FROM folders WHERE IFNULL(parent_id, 0) = IFNULL(?, 0) AND name = ?", (folder_id, d)
+            ).fetchone()
+            folder_id = row["id"] if row else self.create_folder(folder_id, d, defaults=False)
+        assert folder_id is not None
+        directory = self.folder_path(folder_id)
+        name = self._free_name(folder_id, directory, name)
+        target, part = directory / name, directory / f".{name}.part"
+        try:
+            with open(part, "wb") as out:
+                shutil.copyfileobj(data, out)
+            stat = part.stat()
+            with self.conn:
+                file_id = self._insert_file(folder_id, name, stat)
+                os.replace(part, target)
+        finally:
+            part.unlink(missing_ok=True)
+        return file_id
+
+    def _insert_file(self, folder_id: int, name: str, stat: os.stat_result) -> int:
+        return self.conn.execute(
+            "INSERT INTO files (folder_id, name, size, mtime, status) VALUES (?, ?, ?, ?, ?)",
+            (folder_id, name, stat.st_size, stat.st_mtime, status_for(name)),
+        ).lastrowid
+
+    def _free_name(self, folder_id: int, directory: Path, name: str) -> str:
+        """Gleicher Name im Ordner → „Name (2).pdf“, wie Finders „Beide behalten“."""
+        stem, suffix = Path(name).stem, Path(name).suffix
+        candidate, n = name, 1
+        while (directory / candidate).exists() or self.conn.execute(
+            "SELECT 1 FROM files WHERE folder_id = ? AND name = ?", (folder_id, candidate)
+        ).fetchone():
+            n += 1
+            candidate = f"{stem} ({n}){suffix}"
+        return candidate
+
+    def update_file(self, file_id: int, name: str | None, folder_id: int | None) -> None:
+        row, src = self.file(file_id)
+        new_name = clean_name(name) if name is not None else row["name"]
+        new_folder = folder_id if folder_id is not None else row["folder_id"]
+        dst = self.folder_path(new_folder) / new_name
+        try:
+            with self.conn:
+                self.conn.execute(
+                    "UPDATE files SET name = ?, folder_id = ? WHERE id = ?", (new_name, new_folder, file_id)
+                )
+                if Path(new_name).suffix.lower() != Path(row["name"]).suffix.lower():
+                    # anderer Dateityp → anders lesen (oder gar nicht)
+                    self.conn.execute(
+                        "UPDATE files SET status = ?, error = NULL, sha256 = NULL WHERE id = ?",
+                        (status_for(new_name), file_id),
+                    )
+                _move(src, dst)
+        except sqlite3.IntegrityError:
+            raise Conflict(f"„{new_name}“ gibt es dort schon.") from None
+
+    def delete_file(self, file_id: int) -> None:
+        _, path = self.file(file_id)
+        with self.conn:
+            self.conn.execute("DELETE FROM files WHERE id = ?", (file_id,))
+            trash(str(path))
+
+    # --- Abgleich mit der Platte ---------------------------------------------
+
+    def reconcile(self) -> None:
+        """Übernimmt Änderungen, die außerhalb der App gemacht wurden (z. B. im Finder).
+
+        Unveränderte Ordner und Dateien behalten ihre ID, damit der Index gültig bleibt.
+        """
+        self.root.mkdir(parents=True, exist_ok=True)
+        rows = {r["id"]: r for r in self.conn.execute("SELECT id, parent_id, name FROM folders")}
+
+        def path_of(folder_id: int) -> tuple[str, ...]:
+            r = rows[folder_id]
+            return (path_of(r["parent_id"]) if r["parent_id"] else ()) + (r["name"],)
+
+        db_folders = {path_of(i): i for i in rows}
+        disk_folders: set[tuple[str, ...]] = set()
+        disk_files: dict[tuple[tuple[str, ...], str], Path] = {}
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = [d for d in dirnames if not is_ignored(d)]
+            rel = tuple(unicodedata.normalize("NFC", p) for p in Path(dirpath).relative_to(self.root).parts)
+            if not rel:
+                continue  # lose Dateien direkt unter Module/ gehören zu keinem Modul
+            disk_folders.add(rel)
+            for f in filenames:
+                if not is_ignored(f):
+                    disk_files[(rel, unicodedata.normalize("NFC", f))] = Path(dirpath) / f
+
+        with self.conn:
+            for path, folder_id in db_folders.items():
+                if path not in disk_folders:
+                    self.conn.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
+            for path in sorted(disk_folders - db_folders.keys(), key=len):
+                db_folders[path] = self._insert_folder(db_folders.get(path[:-1]), path[-1])
+
+            folder_paths = {i: p for p, i in db_folders.items() if p in disk_folders}
+            seen = set()
+            for r in self.conn.execute("SELECT id, folder_id, name, size, mtime, sha256 FROM files").fetchall():
+                key = (folder_paths[r["folder_id"]], r["name"])
+                path = disk_files.get(key)
+                if path is None:
+                    self.conn.execute("DELETE FROM files WHERE id = ?", (r["id"],))
+                    continue
+                seen.add(key)
+                stat = path.stat()
+                if (stat.st_size, stat.st_mtime) != (r["size"], r["mtime"]):
+                    self.conn.execute(
+                        "UPDATE files SET size = ?, mtime = ? WHERE id = ?", (stat.st_size, stat.st_mtime, r["id"])
+                    )
+                    # Hash nur bei geändertem Datum/Größe; gleicher Inhalt (nur kopiert/berührt) → nicht neu indexieren
+                    if file_sha256(path) != r["sha256"]:
+                        self.conn.execute(
+                            "UPDATE files SET status = ?, error = NULL WHERE id = ?", (status_for(r["name"]), r["id"])
+                        )
+            for (folder, name), path in disk_files.items():
+                if (folder, name) not in seen:
+                    self._insert_file(db_folders[folder], name, path.stat())

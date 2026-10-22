@@ -1,0 +1,145 @@
+import { useState, type DragEvent, type ReactNode } from 'react'
+import { formatSize, rawUrl, type FileItem, type FileStatus, type Folder, type Kind } from './api'
+
+export const DRAG_TYPE = 'application/x-studirag'
+
+export type Actions = {
+  openFile: (f: FileItem) => void
+  retry: (f: FileItem) => void
+  makeCards: (f: FileItem) => void
+  newFolder: (parent: Folder) => void
+  rename: (kind: Kind, item: Folder | FileItem) => void
+  move: (kind: Kind, item: Folder | FileItem) => void
+  remove: (kind: Kind, item: Folder | FileItem) => void
+  drop: (folderId: number, e: DragEvent) => void
+}
+
+type TreeProps = {
+  parentId: number
+  folders: Map<number | null, Folder[]>
+  files: Map<number, FileItem[]>
+  open: Set<number>
+  toggle: (id: number) => void
+  actions: Actions
+  depth?: number
+}
+
+const startDrag = (kind: Kind, id: number) => (e: DragEvent) => {
+  e.stopPropagation()
+  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind, id }))
+}
+
+export function FolderTree(p: TreeProps) {
+  const depth = p.depth ?? 0
+  return (
+    <ul>
+      {(p.folders.get(p.parentId) ?? []).map((f) => (
+        <FolderRow key={f.id} {...p} folder={f} depth={depth} />
+      ))}
+      {(p.files.get(p.parentId) ?? []).map((f) => (
+        <FileRow key={f.id} file={f} depth={depth} actions={p.actions} />
+      ))}
+    </ul>
+  )
+}
+
+function FolderRow({ folder, depth, ...p }: TreeProps & { folder: Folder; depth: number }) {
+  const [over, setOver] = useState(false)
+  const isOpen = p.open.has(folder.id)
+  return (
+    <li>
+      <div
+        draggable
+        onDragStart={startDrag('folder', folder.id)}
+        onDragOver={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          setOver(false)
+          p.actions.drop(folder.id, e)
+        }}
+        className={`group relative flex items-center rounded-md pr-2 ${over ? 'bg-blue-100 ring-2 ring-blue-400' : 'hover:bg-gray-100'}`}
+        style={{ paddingLeft: depth * 20 + 4 }}
+      >
+        <button
+          onClick={() => p.toggle(folder.id)}
+          aria-expanded={isOpen}
+          className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
+        >
+          <span aria-hidden className="w-4 text-gray-400">
+            {isOpen ? '▾' : '▸'}
+          </span>
+          <span aria-hidden>📁</span>
+          <span className="truncate">{folder.name}</span>
+        </button>
+        <RowActions>
+          <RowButton onClick={() => p.actions.newFolder(folder)}>Neuer Ordner</RowButton>
+          <RowButton onClick={() => p.actions.rename('folder', folder)}>Umbenennen</RowButton>
+          <RowButton onClick={() => p.actions.move('folder', folder)}>Verschieben</RowButton>
+          <RowButton onClick={() => p.actions.remove('folder', folder)}>Löschen</RowButton>
+        </RowActions>
+      </div>
+      {isOpen && <FolderTree {...p} parentId={folder.id} depth={depth + 1} />}
+    </li>
+  )
+}
+
+const BADGES: Record<FileStatus, { text: string; className: string } | null> = {
+  pending: { text: 'wartet', className: 'bg-gray-100 text-gray-600' },
+  processing: { text: 'wird gelesen …', className: 'bg-blue-50 text-blue-700' },
+  done: null,
+  error: { text: 'Fehler', className: 'bg-red-50 text-red-700' },
+  unsupported: { text: 'nicht durchsuchbar', className: 'bg-gray-100 text-gray-500' },
+}
+
+function FileRow({ file, depth, actions }: { file: FileItem; depth: number; actions: Actions }) {
+  const badge = BADGES[file.status]
+  return (
+    <li>
+      <div
+        draggable
+        onDragStart={startDrag('file', file.id)}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => actions.drop(file.folder_id, e)}
+        className="group relative flex items-center rounded-md pr-2 hover:bg-gray-100"
+        style={{ paddingLeft: depth * 20 + 24 }}
+      >
+        <button onClick={() => actions.openFile(file)} className="flex min-w-0 flex-1 items-start gap-2 py-1.5 text-left">
+          <span aria-hidden>📄</span>
+          <span className="min-w-0">
+            <span className="block truncate">{file.name}</span>
+            {file.error && <span className="block text-sm text-red-700">{file.error}</span>}
+          </span>
+          {badge && <span className={`shrink-0 rounded px-2 py-0.5 text-xs ${badge.className}`}>{badge.text}</span>}
+          <span className="ml-auto shrink-0 pl-3 text-sm text-gray-500">{formatSize(file.size)}</span>
+        </button>
+        <RowActions>
+          {file.status === 'error' && <RowButton onClick={() => actions.retry(file)}>Erneut versuchen</RowButton>}
+          {file.status === 'done' && <RowButton onClick={() => actions.makeCards(file)}>Karteikarten</RowButton>}
+          <a href={rawUrl(file.id, true)} className="rounded px-2 py-1 hover:bg-gray-200">
+            Herunterladen
+          </a>
+          <RowButton onClick={() => actions.rename('file', file)}>Umbenennen</RowButton>
+          <RowButton onClick={() => actions.move('file', file)}>Verschieben</RowButton>
+          <RowButton onClick={() => actions.remove('file', file)}>Löschen</RowButton>
+        </RowActions>
+      </div>
+    </li>
+  )
+}
+
+// Aktionen liegen bei Maus-Hover und Tastatur-Fokus über dem rechten Zeilenende (reservieren keinen Platz)
+const RowActions = ({ children }: { children: ReactNode }) => (
+  <div className="absolute top-1/2 right-1 flex -translate-y-1/2 gap-1 rounded-md bg-gray-100 pl-2 pointer-events-none text-sm text-gray-600 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+    {children}
+  </div>
+)
+
+const RowButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button onClick={onClick} className="rounded px-2 py-1 hover:bg-gray-200">
+    {children}
+  </button>
+)

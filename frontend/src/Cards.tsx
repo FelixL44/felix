@@ -1,0 +1,393 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, send, type Card, type Job, type CardSource, type Tree } from './api'
+import { useDialog } from './Dialog'
+import { button } from './Files'
+import { Felix } from './Onboarding'
+
+type Props = { tree: Tree; name: string; moduleId: number | null; openSource: (s: CardSource) => void }
+type Mode = 'learn' | 'all' | 'drafts'
+
+export function Cards({ tree, name, moduleId, openSource }: Props) {
+  const [mode, setMode] = useState<Mode>('learn')
+  const [cards, setCards] = useState<Card[]>([])
+  const [drafts, setDrafts] = useState<Card[]>([])
+  const [editing, setEditing] = useState<Card | 'new' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { ask, dialog } = useDialog()
+
+  const params = moduleId === null ? '' : `module_id=${moduleId}&`
+  const load = useCallback(async () => {
+    setCards(await api<Card[]>(`/cards?${params}status=active`))
+    setDrafts(await api<Card[]>(`/cards?${params}status=draft`))
+  }, [params])
+  useEffect(() => {
+    load().catch((e) => setError(e.message))
+  }, [load])
+
+  const jobs = useJobs('cards', moduleId, load)
+  const moduleName = tree.folders.find((f) => f.id === moduleId)?.name
+
+  async function generate() {
+    const files = indexedFiles(tree, moduleId)
+    if (!files.length) return setError('In diesem Modul gibt es noch keine eingelesenen Dateien.')
+    const file = await ask({
+      title: 'Karteikarten aus einer Datei erstellen',
+      message: 'Félix schlägt Karten vor, du prüfst sie danach unter „Vorschläge“. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
+      options: files.map((f) => ({ value: String(f.id), label: f.name })),
+      confirm: 'Weiter',
+    })
+    if (!file) return
+    const count = await ask({
+      title: 'Wie viele Karten?',
+      options: ['5', '10', '20'].map((n) => ({ value: n, label: `${n} Karten` })),
+      confirm: 'Erstellen',
+    })
+    if (!count) return
+    try {
+      await send('POST', '/cards/generate', { file_id: Number(file), count: Number(count) })
+      setMode('drafts')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  async function act(action: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await action()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    await load()
+  }
+
+  const tabs: [Mode, string][] = [
+    ['learn', 'Lernen'],
+    ['all', `Alle Karten (${cards.length})`],
+    ['drafts', `Vorschläge (${drafts.length})`],
+  ]
+  const running = jobs.filter((j) => j.status === 'waiting' || j.status === 'running')
+  const failed = jobs.filter((j) => j.status === 'error')
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <header className="mb-6 flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto text-2xl font-semibold">Karteikarten{moduleName ? ` – ${moduleName}` : ''}</h2>
+        <button className={button} disabled={moduleId === null} onClick={() => setEditing('new')}>
+          Neue Karte
+        </button>
+        <button className={button} disabled={moduleId === null} onClick={generate}>
+          Aus Datei erstellen
+        </button>
+      </header>
+      {moduleId === null && <p className="mb-4 text-sm text-gray-600">Zum Anlegen von Karten links ein Modul wählen. Lernen geht auch über alle Module.</p>}
+
+      <nav aria-label="Karteikarten" className="mb-6 flex gap-1 border-b border-gray-200">
+        {tabs.map(([m, label]) => (
+          <button
+            key={m}
+            onClick={() => setMode(m)}
+            aria-current={m === mode}
+            className={`-mb-px border-b-2 px-4 py-2 ${m === mode ? 'border-blue-600 font-medium text-blue-800' : 'border-transparent text-gray-600 hover:text-gray-900'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {running.map((j) => (
+        <p key={j.id} role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
+          Félix erstellt Karten aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf die vorige Datei)' : ''}
+        </p>
+      ))}
+      {failed.map((j) => (
+        <p key={j.id} role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
+          Karten aus „{j.file}“ konnten nicht erstellt werden: {j.error}
+        </p>
+      ))}
+      {error && (
+        <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
+          {error}
+        </p>
+      )}
+
+      {mode === 'learn' && <Learn name={name} cards={cards} reload={load} act={act} openSource={openSource} />}
+
+      {mode === 'all' &&
+        (cards.length ? (
+          <ul className="space-y-3">
+            {cards.map((c) => (
+              <CardRow key={c.id} card={c} openSource={openSource}>
+                <button className="text-blue-700 hover:underline" onClick={() => setEditing(c)}>
+                  Bearbeiten
+                </button>
+                <button className="text-red-700 hover:underline" onClick={() => act(() => send('DELETE', `/cards/${c.id}`))}>
+                  Löschen
+                </button>
+              </CardRow>
+            ))}
+          </ul>
+        ) : (
+          <Empty />
+        ))}
+
+      {mode === 'drafts' &&
+        (drafts.length ? (
+          <>
+            <div className="mb-3 flex justify-end">
+              <button
+                className={button}
+                onClick={() => act(() => Promise.all(drafts.map((d) => send('PATCH', `/cards/${d.id}`, { accept: true }))))}
+              >
+                Alle übernehmen
+              </button>
+            </div>
+            <ul className="space-y-3">
+              {drafts.map((c) => (
+                <CardRow key={c.id} card={c} openSource={openSource}>
+                  <button className="text-green-700 hover:underline" onClick={() => act(() => send('PATCH', `/cards/${c.id}`, { accept: true }))}>
+                    Übernehmen
+                  </button>
+                  <button className="text-blue-700 hover:underline" onClick={() => setEditing(c)}>
+                    Bearbeiten
+                  </button>
+                  <button className="text-red-700 hover:underline" onClick={() => act(() => send('DELETE', `/cards/${c.id}`))}>
+                    Verwerfen
+                  </button>
+                </CardRow>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-gray-600">Keine Vorschläge offen. Mit „Aus Datei erstellen“ schlägt Félix Karten aus deinen Unterlagen vor.</p>
+        ))}
+
+      {editing && (
+        <CardEditor
+          title={editing === 'new' ? 'Neue Karteikarte' : 'Karte bearbeiten'}
+          initial={editing === 'new' ? { front: '', back: '' } : editing}
+          onClose={() => setEditing(null)}
+          onSave={async (c) => {
+            if (editing === 'new') await send('POST', '/cards', { ...c, module_id: moduleId })
+            else await send('PATCH', `/cards/${editing.id}`, c)
+            await load()
+          }}
+        />
+      )}
+      {dialog}
+    </div>
+  )
+}
+
+/** Hintergrundaufträge einer Art im Modul, alle 2 s abgefragt; onDone lädt neu, sobald einer fertig ist. */
+export function useJobs(kind: Job['kind'], moduleId: number | null, onDone: () => void) {
+  const [jobs, setJobs] = useState<Job[]>([])
+  const finished = useRef(new Set<string>())
+  useEffect(() => {
+    const poll = () =>
+      api<Job[]>(`/jobs?kind=${kind}`).then((all) => {
+        const mine = all.filter((j) => moduleId === null || j.module_id === moduleId)
+        setJobs(mine)
+        const newlyDone = mine.filter((j) => j.status === 'done' && !finished.current.has(j.id))
+        newlyDone.forEach((j) => finished.current.add(j.id))
+        if (newlyDone.length) onDone()
+      })
+    poll()
+    const timer = setInterval(poll, 2000)
+    return () => clearInterval(timer)
+  }, [kind, moduleId, onDone])
+  return jobs
+}
+
+/** Eingelesene Dateien eines Moduls samt Unterordnern (Auswahl für „Aus Datei …“). */
+export function indexedFiles(tree: Tree, moduleId: number | null) {
+  const inModule = new Set<number>()
+  const walk = (id: number) => {
+    inModule.add(id)
+    tree.folders.filter((f) => f.parent_id === id).forEach((f) => walk(f.id))
+  }
+  if (moduleId !== null) walk(moduleId)
+  return tree.files.filter((f) => inModule.has(f.folder_id) && f.status === 'done')
+}
+
+function Learn({ name, cards, reload, act, openSource }: { name: string; cards: Card[]; reload: () => Promise<void>; act: (a: () => Promise<unknown>) => Promise<void>; openSource: (s: CardSource) => void }) {
+  // Eine Runde = Reihenfolge beim Start (weniger gut zuerst); Bewertungen gelten sofort, die Runde läuft weiter
+  const [round, setRound] = useState<Card[] | null>(null)
+  const [index, setIndex] = useState(0)
+  const [shown, setShown] = useState(false)
+  const [stats, setStats] = useState({ known: 0, weak: 0, removed: 0 })
+  const queue = round ?? cards
+  const card = queue[index]
+
+  function start() {
+    setRound(null) // neue Runde mit der frisch geladenen Reihenfolge; eingefroren wird sie bei der ersten Bewertung
+    setIndex(0)
+    setShown(false)
+    setStats({ known: 0, weak: 0, removed: 0 })
+  }
+
+  async function rate(result: 'known' | 'weak' | 'removed') {
+    if (!card) return
+    if (result === 'removed') await act(() => send('DELETE', `/cards/${card.id}`))
+    else await send('POST', `/cards/${card.id}/review`, { known: result === 'known' })
+    setStats((s) => ({ ...s, [result]: s[result] + 1 }))
+    setRound(queue)
+    setIndex((i) => i + 1)
+    setShown(false)
+  }
+
+  if (!cards.length && !round) return <Empty />
+  if (!card)
+    return (
+      <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
+        <Felix mood="party" className="mx-auto mb-3 h-24" />
+        <p className="mb-2 text-xl font-semibold">Runde geschafft{name ? `, ${name}` : ''}!</p>
+        <p className="mb-6 text-gray-600">
+          {stats.known} gut, {stats.weak} weniger gut{stats.removed ? `, ${stats.removed} verworfen` : ''}. Beim nächsten Mal kommen die
+          schwierigen Karten zuerst.
+        </p>
+        <button className="rounded-md bg-blue-600 px-5 py-2 font-medium text-white hover:bg-blue-700" onClick={() => reload().then(start)}>
+          Noch eine Runde
+        </button>
+      </div>
+    )
+
+  return (
+    <div>
+      <p className="mb-2 text-sm text-gray-500">
+        Karte {index + 1} von {queue.length}
+        {card.level === 0 ? ' · noch unsicher' : ''}
+      </p>
+      <div
+        className="min-h-56 cursor-pointer rounded-xl border border-gray-200 bg-white p-8 shadow-sm"
+        onClick={() => setShown(true)}
+        onKeyDown={(e) => {
+          if (e.key === ' ') {
+            e.preventDefault()
+            setShown(true)
+          }
+        }}
+        tabIndex={0}
+        role="button"
+        aria-label={shown ? 'Karte' : 'Karte umdrehen'}
+      >
+        <p className="text-xl font-medium whitespace-pre-wrap">{card.front}</p>
+        {shown ? (
+          <div className="mt-6 border-t border-gray-200 pt-6">
+            <p className="text-lg whitespace-pre-wrap">{card.back}</p>
+            {card.source && (
+              <button
+                className="mt-4 text-sm text-blue-700 hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  openSource(card.source!)
+                }}
+              >
+                Quelle: {card.source.label}
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="mt-8 text-gray-500">Klicken oder Leertaste: Antwort zeigen</p>
+        )}
+      </div>
+      {shown && (
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button className="rounded-md border border-red-300 px-4 py-2 text-red-700 hover:bg-red-50" onClick={() => rate('removed')}>
+            Verwerfen
+          </button>
+          <button className="rounded-md bg-amber-500 px-4 py-2 font-medium text-white hover:bg-amber-600" onClick={() => rate('weak')}>
+            Kann ich weniger gut
+          </button>
+          <button className="rounded-md bg-green-600 px-4 py-2 font-medium text-white hover:bg-green-700" onClick={() => rate('known')}>
+            Kann ich gut
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CardRow({ card, openSource, children }: { card: Card; openSource: (s: CardSource) => void; children: React.ReactNode }) {
+  return (
+    <li className="rounded-lg border border-gray-200 bg-white p-4">
+      <p className="font-medium whitespace-pre-wrap">{card.front}</p>
+      <p className="mt-1 whitespace-pre-wrap text-gray-700">{card.back}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+        {card.source && (
+          <button className="mr-auto text-gray-500 hover:underline" onClick={() => openSource(card.source!)}>
+            {card.source.label}
+          </button>
+        )}
+        {children}
+      </div>
+    </li>
+  )
+}
+
+const Empty = () => (
+  <p className="text-gray-600">
+    Noch keine Karten. Leg mit „Neue Karte“ eine an, lass Félix mit „Aus Datei erstellen“ welche vorschlagen, oder speichere im Chat
+    eine Antwort als Karte.
+  </p>
+)
+
+/** Vorder- und Rückseite bearbeiten; auch Chat, Abfrage („Als Karteikarte speichern“) und Glossar benutzen ihn. */
+export function CardEditor({
+  title,
+  initial,
+  onSave,
+  onClose,
+  labels = ['Vorderseite (Frage)', 'Rückseite (Antwort)'],
+}: {
+  title: string
+  initial: { front: string; back: string }
+  labels?: [string, string]
+  onSave: (c: { front: string; back: string }) => Promise<void>
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [front, setFront] = useState(initial.front)
+  const [back, setBack] = useState(initial.back)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal() // StrictMode ruft Effekte doppelt auf
+  }, [])
+  const field = 'w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-2 focus:outline-blue-500'
+
+  return (
+    <dialog ref={ref} onCancel={onClose} className="m-auto rounded-xl p-0 shadow-xl backdrop:bg-black/30">
+      <form
+        className="w-[34rem] max-w-full space-y-4 p-6"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          try {
+            await onSave({ front, back })
+            onClose()
+          } catch (err) {
+            setError((err as Error).message)
+          }
+        }}
+      >
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <label className="block space-y-1">
+          <span className="font-medium">{labels[0]}</span>
+          <textarea autoFocus required rows={2} value={front} onChange={(e) => setFront(e.target.value)} className={field} />
+        </label>
+        <label className="block space-y-1">
+          <span className="font-medium">{labels[1]}</span>
+          <textarea required rows={5} value={back} onChange={(e) => setBack(e.target.value)} className={field} />
+        </label>
+        {error && <p className="text-red-700">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-md px-4 py-2 hover:bg-gray-100">
+            Abbrechen
+          </button>
+          <button type="submit" className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">
+            Speichern
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}

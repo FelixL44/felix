@@ -1,0 +1,178 @@
+"""Einstellungen (in SQLite) und ihre API: Modell-Server, Modelle, Temperatur, Kontextlänge, Verbindungstest."""
+
+import json
+import sqlite3
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+
+from .api import store
+from .providers import Ollama, ProviderError, get_provider, short
+from .storage import Conflict, Store
+
+# shortcut: nach dem Tempotest auf dem Intel-Mac ggf. ein kleineres Modell wählen (3–4B statt 7B)
+RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, Rückfragen, „nichts gefunden“
+
+DEFAULTS = {
+    "provider": "ollama",  # oder "openai" (OpenAI-kompatibler Server)
+    "ollama_url": "http://127.0.0.1:11434",
+    "openai_url": "",  # z. B. http://127.0.0.1:1234/v1 (LM Studio)
+    "openai_api_key": "",
+    "chat_model": RECOMMENDED_CHAT_MODEL,
+    # Karteikarten, Glossar, Abfragen: hier zählt Genauigkeit mehr als Tempo (qwen2.5:3b machte inhaltliche Fehler)
+    "cards_model": RECOMMENDED_CHAT_MODEL,
+    "embed_model": "bge-m3",
+    "temperature": 0.2,  # niedrig: sachlich, nah an den Quellen
+    "num_ctx": 8192,  # Ollama-Standard (2048–4096) ist für Quellen + Verlauf zu klein
+    "fast_mode": False,  # Schnellmodus: 3 statt 5 Quellen und knappe Antworten (für langsame Laptops)
+    "theme": "system",  # Darstellung: system | light | dark
+    "user_name": "",  # so spricht Félix sie an
+    "onboarded": False,  # Begrüßung, Einrichtung und Rundgang einmal durchlaufen
+}
+
+router = APIRouter(prefix="/api")
+
+
+def load(conn: sqlite3.Connection) -> dict:
+    stored = {r["key"]: json.loads(r["value"]) for r in conn.execute("SELECT key, value FROM settings")}
+    return {**DEFAULTS, **stored}
+
+
+def save(conn: sqlite3.Connection, changes: dict) -> None:
+    with conn:
+        conn.executemany(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [(k, json.dumps(v)) for k, v in changes.items()],
+        )
+
+
+def is_local(url: str) -> bool:
+    return urlparse(url).hostname in ("localhost", "127.0.0.1", "::1")
+
+
+def remote_warning(s: dict) -> str | None:
+    """Dauerhafter Hinweis, sobald Text den Rechner verlassen kann."""
+    if not is_local(s["ollama_url"]):
+        return (
+            "Achtung: Ollama läuft nicht auf diesem Rechner. Beim Indexieren werden ganze Dokumente "
+            "und im Chat Textausschnitte aus deinen Unterlagen an diesen Server geschickt."
+        )
+    if s["provider"] == "openai" and not is_local(s["openai_url"]):
+        return "Achtung: Der Chat nutzt einen Server außerhalb dieses Rechners. Textausschnitte aus deinen Unterlagen verlassen den Rechner."
+    return None
+
+
+class SettingsIn(BaseModel):
+    provider: str | None = Field(default=None, pattern="^(ollama|openai)$")
+    ollama_url: str | None = Field(default=None, pattern="^https?://")
+    openai_url: str | None = Field(default=None, pattern="^(https?://.*)?$")
+    openai_api_key: str | None = None
+    chat_model: str | None = None
+    cards_model: str | None = None
+    embed_model: str | None = Field(default=None, min_length=1)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    num_ctx: int | None = Field(default=None, ge=1024, le=131072)
+    fast_mode: bool | None = None
+    theme: str | None = Field(default=None, pattern="^(system|light|dark)$")
+    user_name: str | None = Field(default=None, max_length=40)
+    onboarded: bool | None = None
+    confirm_reindex: bool = False  # Wechsel des Embedding-Modells bewusst bestätigen
+
+
+def public(s: dict, request: Request) -> dict:
+    """Für die Oberfläche: API-Schlüssel nie zurückgeben, nur ob einer gesetzt ist."""
+    out = {k: v for k, v in s.items() if k != "openai_api_key"}
+    out["openai_api_key_set"] = bool(s["openai_api_key"])
+    out["remote_warning"] = remote_warning(s)
+    out["data_dir"] = str(request.app.state.modules_dir.parent)
+    return out
+
+
+@router.get("/settings")
+def get_settings(request: Request, s: Store = Depends(store)):
+    return public(load(s.conn), request)
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn, request: Request, s: Store = Depends(store)):
+    current = load(s.conn)
+    changes = body.model_dump(exclude_unset=True, exclude={"confirm_reindex"})
+    changes = {k: v for k, v in changes.items() if v is not None}
+    new_embed = "embed_model" in changes and changes["embed_model"] != current["embed_model"]
+    if new_embed and not body.confirm_reindex:
+        raise Conflict(
+            "Mit einem anderen Embedding-Modell müssen alle Dateien neu indexiert werden. "
+            "Das läuft im Hintergrund, kann aber dauern. Bitte bestätigen."
+        )
+    save(s.conn, changes)
+    if new_embed:
+        request.app.state.indexer.reindex_all()
+    return public(load(s.conn), request)
+
+
+@router.get("/models")
+def models(s: Store = Depends(store)):
+    """Installierte Chat-Modelle des gewählten Providers (für das Dropdown)."""
+    return get_provider(load(s.conn)).list_models()
+
+
+@router.post("/settings/check")
+def check(s: Store = Depends(store)):
+    """Verbindungstest; jedes Problem kommt mit einer Anleitung zum Beheben."""
+    return {"problems": problems(load(s.conn))}
+
+
+def problems(s: dict) -> list[dict]:
+    found = []
+    try:
+        tags = httpx.get(f"{s['ollama_url'].rstrip('/')}/api/tags", timeout=5).json()["models"]
+        installed = {short(m["name"]) for m in tags}
+    except (httpx.HTTPError, ValueError, KeyError):
+        return [
+            {
+                "title": "Ollama läuft nicht",
+                "help": "Öffne die App „Ollama“ (Programme-Ordner). Oben in der Menüleiste erscheint dann ein Lama-Symbol. "
+                "Ist Ollama noch nicht installiert: ollama.com öffnen, herunterladen, installieren. "
+                f"Läuft Ollama, aber der Fehler bleibt, prüfe die Adresse ({s['ollama_url']}).",
+            }
+        ]
+    if short(s["embed_model"]) not in installed:
+        found.append(
+            {
+                "title": f"Das Embedding-Modell „{s['embed_model']}“ fehlt",
+                "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {s['embed_model']}",
+            }
+        )
+    if not s["chat_model"]:
+        found.append({"title": "Kein Chat-Modell gewählt", "help": "Wähle oben in den Einstellungen ein Chat-Modell aus."})
+    elif s["provider"] == "ollama" and short(s["chat_model"]) not in installed:
+        found.append(
+            {
+                "title": f"Das Chat-Modell „{s['chat_model']}“ fehlt",
+                "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {s['chat_model']}",
+            }
+        )
+    elif s["provider"] == "ollama" and Ollama(s).thinks(s["chat_model"]):
+        found.append(
+            {
+                "title": f"„{s['chat_model']}“ denkt vor jeder Antwort nach",
+                "help": "Die Antworten sind dann oft gründlicher, kommen aber deutlich später, auf älteren Laptops "
+                "erst nach Minuten. Für schnelle Antworten ein Modell ohne Denkmodus wählen, z. B. qwen2.5:7b.",
+            }
+        )
+    elif s["provider"] == "openai":
+        try:
+            if s["chat_model"] not in get_provider(s).list_models():
+                found.append({"title": f"Der Server kennt das Modell „{s['chat_model']}“ nicht", "help": "Wähle ein Modell aus der Liste."})
+        except ProviderError as e:
+            found.append({"title": "Der Chat-Server antwortet nicht", "help": str(e)})
+    if s["provider"] == "ollama" and s["cards_model"] and short(s["cards_model"]) not in installed:
+        found.append(
+            {
+                "title": f"Das Modell für Karteikarten, Glossar und Abfragen „{s['cards_model']}“ fehlt",
+                "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {s['cards_model']}",
+            }
+        )
+    return found

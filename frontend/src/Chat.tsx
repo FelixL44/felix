@@ -1,0 +1,304 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, folderPaths, send, streamChat, type ChatRow, type Message, type Source, type Tree } from './api'
+import { CardEditor } from './Cards'
+import { useDialog } from './Dialog'
+import { Felix } from './Onboarding'
+
+type Props = {
+  tree: Tree
+  name: string
+  moduleId: number | null
+  openSource: (s: Source) => void
+  fastMode: boolean
+  setFastMode: (on: boolean) => void
+}
+
+export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }: Props) {
+  const [chats, setChats] = useState<ChatRow[]>([])
+  const [chatId, setChatId] = useState<number | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [input, setInput] = useState('')
+  const [scope, setScope] = useState('') // '' = ganzes Modul bzw. alle Module
+  const [busy, setBusy] = useState(false)
+  const [waiting, setWaiting] = useState<number | null>(null) // Sekunden bis zum ersten Wort
+  const [error, setError] = useState<string | null>(null)
+  const [cardFrom, setCardFrom] = useState<{ front: string; back: string; source?: Source } | null>(null)
+  const { ask, dialog } = useDialog()
+  const end = useRef<HTMLDivElement>(null)
+
+  const paths = useMemo(() => folderPaths(tree.folders), [tree.folders])
+  const moduleName = moduleId === null ? 'Alle Module' : paths.get(moduleId) ?? ''
+  const folderOptions = tree.folders
+    .filter((f) => f.id !== moduleId && moduleId !== null && paths.get(f.id)?.startsWith(`${moduleName} / `))
+    .map((f) => ({ id: f.id, label: paths.get(f.id)!.slice(moduleName.length + 3) }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'de'))
+
+  const loadChats = useCallback(
+    () => api<ChatRow[]>('/chats').then((all) => setChats(all.filter((c) => c.module_id === moduleId))),
+    [moduleId],
+  )
+  useEffect(() => {
+    loadChats().catch((e) => setError(e.message)) // Modulwechsel: App legt Chat per key neu an
+  }, [loadChats])
+  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages, waiting])
+
+  async function openChat(id: number) {
+    setError(null)
+    setChatId(id)
+    setMessages((await api<{ messages: Message[] }>(`/chats/${id}`)).messages)
+  }
+
+  async function removeChat(chat: ChatRow) {
+    if ((await ask({ title: 'Chat löschen?', message: `„${chat.title}“ wird endgültig gelöscht.`, confirm: 'Löschen', danger: true })) === null) return
+    await send('DELETE', `/chats/${chat.id}`)
+    if (chat.id === chatId) newChat()
+    loadChats()
+  }
+
+  function newChat() {
+    setChatId(null)
+    setMessages([])
+    setError(null)
+  }
+
+  function update(change: (last: Message) => Message) {
+    setMessages((m) => [...m.slice(0, -1), change(m[m.length - 1])])
+  }
+
+  async function submit() {
+    const content = input.trim()
+    if (!content || busy) return
+    setBusy(true)
+    setError(null)
+    setInput('')
+    const started = Date.now()
+    const timer = setInterval(() => setWaiting(Math.round((Date.now() - started) / 1000)), 1000)
+    setWaiting(0)
+    try {
+      let id = chatId
+      if (id === null) {
+        id = (await send<ChatRow>('POST', '/chats', { folder_id: scope ? Number(scope) : moduleId })).id
+        setChatId(id)
+      }
+      setMessages((m) => [...m, { role: 'user', content }, { role: 'assistant', content: '' }])
+      await streamChat(id, content, (e) => {
+        if (e.type === 'sources') update((last) => ({ ...last, sources: e.sources }))
+        if (e.type === 'token') {
+          clearInterval(timer)
+          setWaiting(null)
+          update((last) => ({ ...last, content: last.content + e.text }))
+        }
+        if (e.type === 'error') update((last) => ({ ...last, error: e.detail }))
+        if (e.type === 'done') update((last) => ({ ...last, id: e.message_id }))
+      })
+    } catch (e) {
+      // Fehler vor der Antwort (z. B. Ollama aus): nichts wurde gespeichert → Frage zurück ins Eingabefeld
+      setMessages((m) => (m.at(-1)?.role === 'assistant' && !m.at(-1)?.content ? m.slice(0, -2) : m))
+      setInput(content)
+      setError((e as Error).message)
+    } finally {
+      clearInterval(timer)
+      setWaiting(null)
+      setBusy(false)
+      loadChats()
+    }
+  }
+
+  const current = chats.find((c) => c.id === chatId)
+  const scopeLabel = current
+    ? current.folder_id
+      ? `Ordner ${paths.get(current.folder_id)}`
+      : moduleName
+    : null
+
+  return (
+    <div className="flex h-full min-h-0 gap-6">
+      <aside className="flex w-60 shrink-0 flex-col">
+        <button onClick={newChat} className="mb-3 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700">
+          + Neuer Chat
+        </button>
+        <nav aria-label="Chats" className="min-h-0 flex-1 overflow-auto">
+          {chats.length === 0 && <p className="px-2 text-sm text-gray-500">Noch keine Chats in „{moduleName}“.</p>}
+          {chats.map((c) => (
+            <div key={c.id} className={`group flex items-center rounded-md ${c.id === chatId ? 'bg-blue-50' : 'hover:bg-gray-100'}`}>
+              <button onClick={() => openChat(c.id)} aria-current={c.id === chatId} className="min-w-0 flex-1 truncate px-3 py-2 text-left">
+                {c.title}
+              </button>
+              <button
+                onClick={() => removeChat(c)}
+                aria-label={`Chat „${c.title}“ löschen`}
+                className="px-2 text-gray-400 opacity-0 hover:text-red-700 group-hover:opacity-100 focus:opacity-100"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </nav>
+      </aside>
+
+      <section className="flex min-w-0 flex-1 flex-col rounded-lg border border-gray-200 bg-white">
+        <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 px-5 py-3">
+          <h2 className="mr-auto text-lg font-semibold">{current?.title ?? 'Neuer Chat'}</h2>
+          <label
+            className="flex items-center gap-2 text-sm text-gray-600"
+            title="3 statt 5 Quellen und knappe Antworten: auf älteren Laptops spürbar schneller"
+          >
+            <input type="checkbox" checked={fastMode} onChange={(e) => setFastMode(e.target.checked)} />
+            Schnellmodus
+          </label>
+          {current ? (
+            <span className="text-sm text-gray-500">Sucht in: {scopeLabel}</span>
+          ) : (
+            <label className="flex items-center gap-2 text-sm text-gray-600">
+              Suchen in
+              <select value={scope} onChange={(e) => setScope(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1">
+                <option value="">{moduleId === null ? 'allen Modulen' : `ganz „${moduleName}“`}</option>
+                {folderOptions.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </header>
+
+        <div className="min-h-0 flex-1 space-y-6 overflow-auto px-5 py-6" aria-live="polite">
+          {messages.length === 0 && (
+            <div className="mx-auto mt-12 max-w-md text-center text-gray-600">
+              <Felix mood="happy" className="mx-auto mb-3 h-24" />
+              <p className="mb-2 text-lg">{name ? `Hallo ${name}! ` : ''}Frag mich etwas zu deinen Unterlagen.</p>
+              <p>Zum Beispiel: „Was ist Objektpermanenz?“ Jede Antwort nennt die Stellen, auf die sie sich stützt. Ein Klick darauf öffnet die Datei an dieser Stelle.</p>
+            </div>
+          )}
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div key={i} className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-2xl bg-blue-600 px-4 py-2.5 text-white">
+                {m.content}
+              </div>
+            ) : (
+              <Answer
+                key={i}
+                message={m}
+                onSource={openSource}
+                onSaveCard={
+                  busy && i === messages.length - 1
+                    ? undefined
+                    : () =>
+                        setCardFrom({
+                          front: messages[i - 1]?.content ?? '',
+                          back: m.content.replace(/\s*\[\d+\]/g, '').trim(),
+                          source: m.sources?.find((s) => m.content.includes(`[${s.n}]`)) ?? m.sources?.[0],
+                        })
+                }
+              />
+            ),
+          )}
+          {waiting !== null && (
+            <p role="status" className="text-gray-500">
+              Liest die Quellen … {waiting} s
+              {waiting >= 20 && (
+                <span className="block text-sm">
+                  Auf älteren Laptops kann die erste Antwort eine Minute dauern.
+                  {!fastMode && ' Mit dem Schnellmodus oben rechts geht es schneller.'}
+                </span>
+              )}
+            </p>
+          )}
+          <div ref={end} />
+        </div>
+
+        {error && (
+          <div role="alert" className="mx-5 mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+            {error}
+          </div>
+        )}
+        <form
+          className="flex gap-2 border-t border-gray-200 p-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                submit()
+              }
+            }}
+            rows={2}
+            aria-label="Frage"
+            placeholder="Frage eingeben … (Enter sendet, Umschalt+Enter für neue Zeile)"
+            className="min-w-0 flex-1 resize-none rounded-md border border-gray-300 px-3 py-2 focus:outline-2 focus:outline-blue-500"
+          />
+          <button type="submit" disabled={busy || !input.trim()} className="rounded-md bg-blue-600 px-5 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+            Senden
+          </button>
+        </form>
+      </section>
+      {cardFrom && (
+        <CardEditor
+          title="Als Karteikarte speichern"
+          initial={cardFrom}
+          onClose={() => setCardFrom(null)}
+          onSave={(c) =>
+            send('POST', '/cards', { ...c, module_id: moduleId, file_id: cardFrom.source?.file_id, page: cardFrom.source?.page }).then(() => {})
+          }
+        />
+      )}
+      {dialog}
+    </div>
+  )
+}
+
+function Answer({ message, onSource, onSaveCard }: { message: Message; onSource: (s: Source) => void; onSaveCard?: () => void }) {
+  const sources = message.sources ?? []
+  const cited = sources.filter((s) => message.content.includes(`[${s.n}]`))
+  const others = sources.filter((s) => !cited.includes(s))
+  const sourceButton = (s: Source) => (
+    <li key={s.n}>
+      <button onClick={() => onSource(s)} className="text-left text-blue-700 hover:underline">
+        [{s.n}] {s.label}
+      </button>
+    </li>
+  )
+  return (
+    <div className="max-w-[90%]">
+      <div className="whitespace-pre-wrap leading-relaxed">{format(message.content, sources, onSource)}</div>
+      {message.error && <p className="mt-2 text-red-700">Die Antwort wurde abgebrochen: {message.error}</p>}
+      {cited.length > 0 && (
+        <ul className="mt-3 space-y-0.5 border-l-2 border-gray-200 pl-3 text-sm">{cited.map(sourceButton)}</ul>
+      )}
+      {onSaveCard && message.content && (
+        <button onClick={onSaveCard} className="mt-2 text-sm text-gray-500 hover:text-blue-700 hover:underline">
+          Als Karteikarte speichern
+        </button>
+      )}
+      {others.length > 0 && message.content && (
+        <details className="mt-2 text-sm text-gray-600">
+          <summary className="cursor-pointer">{cited.length ? 'Weitere gefundene Stellen' : 'Gefundene Stellen'}</summary>
+          <ul className="mt-1 space-y-0.5 pl-3">{others.map(sourceButton)}</ul>
+        </details>
+      )}
+    </div>
+  )
+}
+
+/** **fett** und klickbare Belege [n]; alles andere bleibt Text (Zeilenumbrüche über whitespace-pre-wrap). */
+function format(text: string, sources: Source[], onSource: (s: Source) => void): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|\[\d+\])/g).map((part, i) => {
+    const bold = part.match(/^\*\*(.+)\*\*$/)
+    if (bold) return <strong key={i}>{bold[1]}</strong>
+    const source = sources.find((s) => part === `[${s.n}]`)
+    if (source)
+      return (
+        <button key={i} onClick={() => onSource(source)} title={source.label} className="mx-0.5 align-super text-xs font-semibold text-blue-700 hover:underline">
+          [{source.n}]
+        </button>
+      )
+    return part
+  })
+}

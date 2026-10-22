@@ -1,0 +1,208 @@
+"""Chat über die eigenen Unterlagen: Suche → Prompt mit nummerierten Quellen → gestreamte Antwort → gespeichert.
+
+Das Modell zitiert mit [1], [2] (kleine lokale Modelle schaffen Nummern zuverlässiger als Dateinamen);
+jede Quelle bringt ihr fertiges Label „Datei, S. x“ mit, das die Oberfläche als Link anzeigt.
+"""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from .api import store
+from .db import connect
+from .providers import ProviderError, get_provider
+from .search import label, search
+from .settings import load
+from .storage import NotFound, Store, UserError
+
+router = APIRouter(prefix="/api")
+
+SOURCES = 5  # Stellen je Antwort: 5 × ~500 Tokens + Verlauf passen gut in num_ctx 8192
+FAST_SOURCES = 3  # Schnellmodus: Wartezeit bis zum ersten Wort wächst mit der Länge der Quellen
+HISTORY = 6  # letzte Nachrichten als Kontext für Rückfragen
+NEW_TITLE = "Neuer Chat"
+NOTHING_FOUND = "Dazu habe ich in deinen Unterlagen nichts gefunden."
+SYSTEM = f"""Du bist ein Lernassistent für eine Psychologie-Studentin. Du beantwortest Fragen ausschließlich \
+anhand der nummerierten Quellen aus ihren Unterlagen, die mit jeder Frage mitkommen.
+
+Regeln:
+- Antworte immer auf Deutsch, auch wenn die Quellen englisch sind.
+- Belege jede Aussage mit der Nummer ihrer Quelle in eckigen Klammern, zum Beispiel: „Der Effekt war klein [2].“
+- Verwende nur, was in den Quellen steht. Ergänze kein Wissen von außen und erfinde keine Quellen oder Seitenzahlen.
+- Prüfe genau, ob eine Quelle die Frage wirklich beantwortet. Ähnliche Begriffe oder Zahlen aus einem anderen \
+Zusammenhang zählen nicht.
+- Steht die Antwort nicht in den Quellen, schreibe nur: „{NOTHING_FOUND}“ Rate nicht.
+- Rückfragen wie „Und wer hat das kritisiert?“ beziehen sich auf die vorige Frage; suche die Antwort in den Quellen.
+- Antworte klar und knapp, bei Bedarf mit Aufzählungen."""
+# Auf dem Intel-Mac schreibt das Modell nur ~5 Tokens/s: jeder eingesparte Satz spart Sekunden
+FAST_RULE = "\n- Antworte in höchstens 3 Sätzen."
+
+
+def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False) -> list[dict]:
+    context = "\n\n".join(f"[{s['n']}] {s['label']}\n{s['text']}" for s in sources)
+    # shortcut: frühere Antworten gekürzt statt Tokens zu zählen; reicht bei HISTORY=6 für num_ctx 8192
+    past = [{"role": m["role"], "content": m["content"][:1500]} for m in history]
+    previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
+    # Die vorige Frage ausdrücklich nennen: Ohne sie erkannte qwen2.5:7b Rückfragen nicht (getestet)
+    asked = f"Vorige Frage: {previous}\nFrage: {question}" if previous else f"Frage: {question}"
+    return [
+        {"role": "system", "content": SYSTEM + (FAST_RULE if fast else "")},
+        *past,
+        {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}"},
+    ]
+
+
+class ChatIn(BaseModel):
+    folder_id: int | None = None  # Suchbereich: None = alle Module, sonst ein Modul oder Ordner
+
+
+class ChatPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    folder_id: int | None = None  # nur wenn mitgeschickt; null = alle Module
+
+
+class MessageIn(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+
+
+def _chat(s: Store, chat_id: int) -> dict:
+    row = s.conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    if row is None:
+        raise NotFound("Chat nicht gefunden.")
+    return dict(row)
+
+
+def _scope(s: Store, folder_id: int | None) -> tuple[int | None, int | None]:
+    """(Modul, engerer Ordner): Chats werden pro Modul gespeichert, der Ordner grenzt die Suche weiter ein."""
+    if folder_id is None:
+        return None, None
+    module = s.module_of(folder_id)
+    return module, (folder_id if folder_id != module else None)
+
+
+@router.get("/chats")
+def list_chats(s: Store = Depends(store)):
+    return [dict(r) for r in s.conn.execute("SELECT * FROM chats ORDER BY id DESC")]
+
+
+@router.post("/chats")
+def create_chat(body: ChatIn, s: Store = Depends(store)):
+    module_id, folder_id = _scope(s, body.folder_id)
+    with s.conn:
+        chat_id = s.conn.execute(
+            "INSERT INTO chats (module_id, folder_id, title) VALUES (?, ?, ?)", (module_id, folder_id, NEW_TITLE)
+        ).lastrowid
+    return _chat(s, chat_id)
+
+
+@router.get("/chats/{chat_id}")
+def get_chat(chat_id: int, s: Store = Depends(store)):
+    rows = s.conn.execute("SELECT id, role, content, sources, created_at FROM messages WHERE chat_id = ? ORDER BY id", (chat_id,))
+    messages = [{**dict(r), "sources": json.loads(r["sources"]) if r["sources"] else None} for r in rows]
+    return {**_chat(s, chat_id), "messages": messages}
+
+
+@router.patch("/chats/{chat_id}")
+def update_chat(chat_id: int, body: ChatPatch, s: Store = Depends(store)):
+    _chat(s, chat_id)
+    with s.conn:
+        if body.title is not None:
+            s.conn.execute("UPDATE chats SET title = ? WHERE id = ?", (body.title, chat_id))
+        if "folder_id" in body.model_fields_set:
+            s.conn.execute("UPDATE chats SET module_id = ?, folder_id = ? WHERE id = ?", (*_scope(s, body.folder_id), chat_id))
+    return _chat(s, chat_id)
+
+
+@router.delete("/chats/{chat_id}")
+def delete_chat(chat_id: int, s: Store = Depends(store)):
+    _chat(s, chat_id)
+    with s.conn:
+        s.conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+    return {"ok": True}
+
+
+@router.post("/chats/{chat_id}/messages")
+def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(store)):
+    """Antwort als NDJSON-Stream: {type: sources}, {type: token}…, dann {type: done} oder {type: error}."""
+    chat = _chat(s, chat_id)
+    settings = load(s.conn)
+    module = s.folder(chat["module_id"]) if chat["module_id"] else None
+    model = (module["chat_model"] if module else None) or settings["chat_model"]
+    if not model:
+        raise UserError("Bitte zuerst in den Einstellungen ein Chat-Modell auswählen.")
+
+    history = [
+        dict(r)
+        for r in s.conn.execute(
+            "SELECT role, content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?", (chat_id, HISTORY)
+        )
+    ][::-1]
+    previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    # shortcut: Rückfragen („Und bei Milgram?“) werden zusammen mit der vorigen Frage gesucht; ein eigener
+    # Umformulierungs-Aufruf ans Modell wäre genauer, kostet auf dem Intel-Mac aber viele Sekunden
+    query = f"{previous}\n{body.content}" if previous else body.content
+    count = FAST_SOURCES if settings["fast_mode"] else SOURCES
+    hits = search(s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count)
+    sources = [
+        {
+            "n": n,
+            **{k: h[k] for k in ("file_id", "file", "module", "folder", "page")},
+            "label": label(h["file"], h["page"], h["heading"]),
+            "text": h["text"],
+        }
+        for n, h in enumerate(hits, 1)
+    ]
+    if sources:  # Verbindungs- und Modellfehler fallen hier auf, noch vor der ersten Zeile der Antwort
+        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"])
+        tokens = get_provider(settings).chat_stream(model, messages)
+    else:
+        tokens = iter([f"{NOTHING_FOUND} In diesem Bereich gibt es noch keine durchsuchbaren Dateien."])
+
+    with s.conn:
+        s.conn.execute("INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat_id, body.content))
+        if chat["title"] == NEW_TITLE:
+            s.conn.execute("UPDATE chats SET title = ? WHERE id = ?", (body.content[:80], chat_id))
+    return StreamingResponse(_stream(request.app.state.db_path, chat_id, sources, tokens), media_type="application/x-ndjson")
+
+
+def _line(**event) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+def _stream(db_path: Path, chat_id: int, sources: list[dict], tokens: Iterator[str]) -> Iterator[str]:
+    answer: list[str] = []
+    saved = False
+
+    def save(suffix: str = "") -> int | None:
+        nonlocal saved
+        text = "".join(answer) + suffix
+        if saved or not text.strip():
+            return None
+        saved = True
+        conn = connect(db_path)  # eigene Verbindung: die der Anfrage ist beim Streamen schon zu
+        try:
+            with conn:
+                return conn.execute(
+                    "INSERT INTO messages (chat_id, role, content, sources) VALUES (?, 'assistant', ?, ?)",
+                    (chat_id, text, json.dumps(sources, ensure_ascii=False)),
+                ).lastrowid
+        finally:
+            conn.close()
+
+    try:
+        yield _line(type="sources", sources=sources)
+        for text in tokens:
+            answer.append(text)
+            yield _line(type="token", text=text)
+        yield _line(type="done", message_id=save())
+    except ProviderError as e:
+        save(f"\n\n(Antwort abgebrochen: {e})")
+        yield _line(type="error", detail=str(e))
+    finally:
+        save()  # Browser hat die Verbindung getrennt: Bisheriges trotzdem behalten
+        if close := getattr(tokens, "close", None):
+            close()  # beendet auch die Anfrage an das Modell

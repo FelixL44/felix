@@ -1,0 +1,154 @@
+"""Einstellungen, Verbindungstest, Wechsel des Embedding-Modells; dazu echte Ollama-Tests, falls Ollama läuft."""
+
+import pytest
+
+from conftest import upload
+from studirag.providers import Ollama, OpenAICompatible
+from studirag.search import Index
+from studirag.settings import DEFAULTS
+
+
+def test_defaults_and_secret_key(client):
+    s = client.get("/api/settings").json()
+    assert {k: s[k] for k in ("provider", "ollama_url", "embed_model", "temperature", "num_ctx")} == {
+        "provider": "ollama",
+        "ollama_url": "http://127.0.0.1:11434",
+        "embed_model": "bge-m3",
+        "temperature": 0.2,
+        "num_ctx": 8192,
+    }
+    assert s["remote_warning"] is None and s["data_dir"].endswith("StudiRAG")
+    assert s["theme"] == "system" and client.put("/api/settings", json={"theme": "dark"}).json()["theme"] == "dark"
+    assert s["user_name"] == "" and s["onboarded"] is False  # Félix begrüßt beim ersten Start
+
+    client.put("/api/settings", json={"openai_api_key": "geheim-123"})
+    s = client.get("/api/settings").json()
+    assert "openai_api_key" not in s and s["openai_api_key_set"] is True
+
+
+@pytest.mark.parametrize("bad", [{"temperature": 3}, {"num_ctx": 100}, {"provider": "foo"}, {"ollama_url": "ftp://x"}, {"theme": "pink"}, {"user_name": "x" * 41}])
+def test_invalid_values_are_rejected(client, bad):
+    assert client.put("/api/settings", json=bad).status_code == 422
+
+
+def test_warning_when_text_leaves_the_computer(client):
+    s = client.put("/api/settings", json={"provider": "openai", "openai_url": "https://api.beispiel.eu/v1"}).json()
+    assert "verlassen den Rechner" in s["remote_warning"]
+    s = client.put("/api/settings", json={"provider": "openai", "openai_url": "http://127.0.0.1:1234/v1"}).json()
+    assert s["remote_warning"] is None  # LM Studio auf demselben Rechner
+    s = client.put("/api/settings", json={"ollama_url": "http://192.168.1.20:11434"}).json()
+    assert "ganze Dokumente" in s["remote_warning"]
+
+
+def test_new_embedding_model_needs_confirmation_and_reindexes(client, paragraphs_as_pages):
+    upload(client, {"Statistik/a.txt": "Cohens d"})
+    index = client.app.state.index
+    assert index.count() == 1
+
+    r = client.put("/api/settings", json={"embed_model": "nomic-embed-text"})
+    assert r.status_code == 409 and "neu indexiert" in r.json()["detail"]
+    assert client.get("/api/settings").json()["embed_model"] == "bge-m3"
+
+    client.put("/api/settings", json={"embed_model": "nomic-embed-text", "confirm_reindex": True})
+    assert index.count() == 0
+    assert {f["status"] for f in client.get("/api/tree").json()["files"]} == {"pending"}
+    client.app.state.indexer.drain()
+    assert index.count() == 1
+
+
+def test_vectors_from_before_a_reset_are_discarded(tmp_path):
+    index = Index(tmp_path / "index")
+    generation = index.generation
+    index.reset()  # z. B. Modellwechsel, während eine Datei noch eingebettet wurde
+    assert index.replace(1, [{"page": 1, "heading": "", "text": "x"}], [[0.1, 0.2]], generation) is False
+    assert index.count() == 0
+
+
+def test_check_explains_how_to_start_ollama(client):
+    client.put("/api/settings", json={"ollama_url": "http://127.0.0.1:9"})  # hier läuft nichts
+    problems = client.post("/api/settings/check").json()["problems"]
+    assert problems[0]["title"] == "Ollama läuft nicht" and "ollama.com" in problems[0]["help"]
+
+
+def _installed_chat_model():
+    try:
+        models = Ollama(DEFAULTS).list_models()
+    except Exception:
+        return None
+    return DEFAULTS["chat_model"] if DEFAULTS["chat_model"] in models else (models or [None])[0]
+
+
+CHAT_MODEL = _installed_chat_model()
+needs_ollama = pytest.mark.skipif(CHAT_MODEL is None, reason="Ollama läuft nicht oder hat kein Chat-Modell")
+
+
+@pytest.mark.slow
+@needs_ollama
+def test_real_ollama_streams_and_hides_embedding_models():
+    ollama = Ollama(DEFAULTS)
+    assert not any("bge-m3" in m for m in ollama.list_models())
+    text = "".join(ollama.chat_stream(CHAT_MODEL, [{"role": "user", "content": "Antworte nur mit dem Wort: Hallo"}]))
+    assert "hallo" in text.lower()
+
+
+@pytest.mark.slow
+@needs_ollama
+def test_real_openai_compatible_server_streams():
+    """Ollama spricht unter /v1 auch das OpenAI-Protokoll, so lässt sich der zweite Provider lokal testen."""
+    server = OpenAICompatible({**DEFAULTS, "openai_url": "http://127.0.0.1:11434/v1"})
+    assert any(m.startswith(CHAT_MODEL) for m in server.list_models())
+    text = "".join(server.chat_stream(CHAT_MODEL, [{"role": "user", "content": "Antworte nur mit dem Wort: Hallo"}]))
+    assert "hallo" in text.lower()
+
+
+@pytest.mark.slow
+@needs_ollama
+def test_real_ollama_reports_missing_model():
+    from studirag.providers import ProviderError
+
+    with pytest.raises(ProviderError, match="ollama pull gibtsnicht"):
+        Ollama(DEFAULTS).chat_stream("gibtsnicht:1b", [{"role": "user", "content": "x"}])
+
+
+
+def test_thinking_models_get_their_thoughts_hidden(monkeypatch):
+    """qwen3 & Co. schreiben Gedanken sonst in die Antwort; mit think=true kommen sie getrennt und werden verworfen."""
+    from studirag import providers
+
+    sent = {}
+
+    class Response:
+        status_code = 200
+
+        def iter_lines(self):
+            yield '{"message": {"role": "assistant", "content": "", "thinking": "Okay, let me check the sources"}}'
+            yield '{"message": {"role": "assistant", "content": "Ab acht Monaten [1]."}}'
+            yield '{"done": true}'
+
+        def close(self):
+            pass
+
+    def fake_open(url, body, headers, unreachable):
+        sent.update(body)
+        return Response(), Response()
+
+    monkeypatch.setattr(providers, "_open_stream", fake_open)
+    monkeypatch.setattr(providers.Ollama, "thinks", lambda self, model: True)
+    text = "".join(Ollama(DEFAULTS).chat_stream("qwen3:4b", [{"role": "user", "content": "?"}]))
+    assert sent["think"] is True and text == "Ab acht Monaten [1]."
+
+
+@pytest.mark.slow
+@needs_ollama
+@pytest.mark.parametrize("server", ["ollama", "openai"])
+def test_real_models_answer_in_the_card_schema(server):
+    from studirag.cards import SCHEMA
+
+    settings = {**DEFAULTS, "openai_url": "http://127.0.0.1:11434/v1"}
+    provider = Ollama(settings) if server == "ollama" else OpenAICompatible(settings)
+    messages = [
+        {"role": "system", "content": "Erstelle genau 1 Karteikarte aus dem Abschnitt."},
+        {"role": "user", "content": "[1] Skript.pdf, S. 2\nObjektpermanenz entwickelt sich ab etwa acht Monaten."},
+    ]
+    card = provider.complete_json(CHAT_MODEL, messages, SCHEMA)["karten"][0]
+    assert card["frage"] and card["antwort"] and card["abschnitt"] == 1

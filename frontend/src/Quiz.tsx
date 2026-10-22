@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react'
+import { send, type CardSource, type Grade, type QuizQuestion } from './api'
+import { CardEditor } from './Cards'
+import { button } from './Files'
+
+type Props = { name: string; moduleId: number | null; openSource: (s: CardSource) => void }
+type Result = Grade | 'unknown' // unknown = „Weiß ich nicht“
+
+const VERDICT = {
+  richtig: { text: 'Richtig', style: 'border-green-200 bg-green-50 text-green-800' },
+  teilweise: { text: 'Teilweise richtig', style: 'border-amber-300 bg-amber-50 text-amber-900' },
+  falsch: { text: 'Leider nicht richtig', style: 'border-red-200 bg-red-50 text-red-800' },
+}
+
+export function Quiz({ name, moduleId, openSource }: Props) {
+  const [question, setQuestion] = useState<QuizQuestion | null>(null)
+  const [answer, setAnswer] = useState('')
+  const [result, setResult] = useState<Result | null>(null)
+  const [grading, setGrading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saveCard, setSaveCard] = useState(false)
+  const [stats, setStats] = useState({ richtig: 0, teilweise: 0, falsch: 0 })
+  // Die nächste Frage entsteht schon, während sie antwortet; auf älteren Laptops dauert eine Frage bis zu einer Minute
+  const next = useRef<Promise<QuizQuestion> | null>(null)
+
+  const fetchQuestion = () => send<QuizQuestion>('POST', '/quiz/question', { folder_id: moduleId })
+  function prefetch() {
+    const p = fetchQuestion()
+    p.catch(() => {}) // Fehler zeigt erst showNext, falls sie die Frage wirklich braucht
+    next.current = p
+  }
+
+  async function showNext() {
+    setQuestion(null)
+    setAnswer('')
+    setResult(null)
+    setError(null)
+    const pending = next.current ?? fetchQuestion()
+    next.current = null
+    try {
+      setQuestion(await pending)
+      prefetch()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  useEffect(() => {
+    showNext()
+  }, []) // Modulwechsel baut die Komponente neu (key)
+
+  async function grade() {
+    if (!question || !answer.trim()) return
+    setGrading(true)
+    setError(null)
+    try {
+      const graded = await send<Grade>('POST', '/quiz/grade', { question: question.question, expected: question.expected, answer })
+      setResult(graded)
+      setStats((s) => ({ ...s, [graded.verdict]: s[graded.verdict] + 1 }))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    setGrading(false)
+  }
+
+  function dontKnow() {
+    setResult('unknown')
+    setStats((s) => ({ ...s, falsch: s.falsch + 1 }))
+  }
+
+  const answered = stats.richtig + stats.teilweise + stats.falsch
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <header className="mb-6 flex flex-wrap items-baseline gap-2">
+        <h2 className="mr-auto text-2xl font-semibold">Frag mich ab</h2>
+        {answered > 0 && (
+          <p className="text-sm text-gray-600">
+            {stats.richtig} richtig · {stats.teilweise} teilweise · {stats.falsch} falsch
+          </p>
+        )}
+      </header>
+      <p className="mb-6 text-gray-600">
+        Félix stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
+        Antwort stimmt.
+      </p>
+
+      {error && (
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+          <p>{error}</p>
+          <button className={`${button} mt-3`} onClick={showNext}>
+            Noch einmal versuchen
+          </button>
+        </div>
+      )}
+
+      {!question && !error && (
+        <p role="status" className="rounded-lg border border-gray-200 bg-white p-8 text-gray-600">
+          Félix denkt sich eine Frage aus … Auf älteren Laptops kann das bis zu einer Minute dauern.
+        </p>
+      )}
+
+      {question && (
+        <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
+          <p className="text-xl font-medium whitespace-pre-wrap">{question.question}</p>
+          {!result ? (
+            <form
+              className="mt-6 space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                grade()
+              }}
+            >
+              <label className="block">
+                <span className="sr-only">Deine Antwort</span>
+                <textarea
+                  autoFocus
+                  rows={4}
+                  value={answer}
+                  disabled={grading}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) grade()
+                  }}
+                  placeholder="Deine Antwort, in eigenen Worten"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-2 focus:outline-blue-500"
+                />
+              </label>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {grading && (
+                  <span role="status" className="mr-auto text-gray-600">
+                    Félix prüft deine Antwort …
+                  </span>
+                )}
+                <button type="button" className={button} disabled={grading} onClick={dontKnow}>
+                  Weiß ich nicht
+                </button>
+                <button
+                  type="submit"
+                  disabled={grading || !answer.trim()}
+                  className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  Antwort prüfen
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="mt-6 space-y-4">
+              {result !== 'unknown' && (
+                <div role="status" className={`rounded-md border px-4 py-3 ${VERDICT[result.verdict].style}`}>
+                  <p className="font-semibold">
+                    {VERDICT[result.verdict].text}
+                    {result.verdict === 'richtig' && name ? `, ${name}!` : ''}
+                  </p>
+                  {result.feedback && <p className="mt-1">{result.feedback}</p>}
+                </div>
+              )}
+              {answer.trim() && (
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Deine Antwort</p>
+                  <p className="whitespace-pre-wrap">{answer}</p>
+                </div>
+              )}
+              <div>
+                <p className="text-sm font-medium text-gray-500">Laut deinen Unterlagen</p>
+                <p className="text-lg whitespace-pre-wrap">{question.expected}</p>
+                <button className="mt-2 text-sm text-blue-700 hover:underline" onClick={() => openSource(question.source)}>
+                  Quelle: {question.source.label}
+                </button>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-4">
+                <button className={button} onClick={() => setSaveCard(true)}>
+                  Als Karteikarte speichern
+                </button>
+                <button autoFocus className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700" onClick={showNext}>
+                  Nächste Frage
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {saveCard && question && (
+        <CardEditor
+          title="Als Karteikarte speichern"
+          initial={{ front: question.question, back: question.expected }}
+          onClose={() => setSaveCard(false)}
+          onSave={(c) => send('POST', '/cards', { ...c, file_id: question.source.file_id, page: question.source.page }).then(() => {})}
+        />
+      )}
+    </div>
+  )
+}

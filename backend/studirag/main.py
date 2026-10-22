@@ -1,0 +1,174 @@
+import argparse
+import os
+import sys
+import threading
+import time
+import webbrowser
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import cards, chat, glossary, jobs, onboarding, quiz, settings
+from .api import router
+from .db import connect, migrate
+from .indexing import Indexer, setup_models
+from .providers import ProviderError, ollama_embed
+from .search import Index
+from .storage import Store, UserError
+
+HOST, PORT = "127.0.0.1", int(os.environ.get("STUDIRAG_PORT", 8765))
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+def create_app(data_dir: Path | None = None, embed=None, executor=None, start_worker: bool = True) -> FastAPI:
+    """embed/executor/start_worker gibt es für Tests (Fake-Embeddings, Docling im selben Prozess)."""
+    data_dir = Path(data_dir or os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG")
+    # Kein Netz zur Laufzeit: Modelle kommen aus dem lokalen Cache (geladen per --setup)
+    for var in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
+        os.environ.setdefault(var, "1")
+    internal = data_dir / ".studirag"
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        internal.mkdir(parents=True, exist_ok=True)
+        app.state.index = Index(internal / "index")
+        conn = connect(app.state.db_path)
+        try:
+            migrate(conn)
+            Store(conn, app.state.modules_dir).reconcile()
+            app.state.index.purge(conn)
+        finally:
+            conn.close()
+        indexer = Indexer(
+            app.state.db_path, app.state.modules_dir, app.state.cache_dir, app.state.index, app.state.embed, executor
+        )
+        app.state.indexer = indexer
+        if start_worker:
+            indexer.start()
+        yield
+        indexer.stop()
+
+    app = FastAPI(title="Félix.", lifespan=lifespan)
+    app.state.modules_dir = data_dir / "Module"
+    app.state.db_path = internal / "studirag.db"
+    app.state.cache_dir = internal / "cache"  # Docling-Ergebnisse je Datei-Hash
+    app.state.pull = {"running": False, "model": None, "completed": 0, "total": 0, "error": None}  # Modelle laden
+    app.state.jobs = {}  # Aufträge ans Modell (Karten, Glossar); nur im Speicher, Ergebnisse liegen in SQLite
+
+    def embed_with_settings(texts: list[str]) -> list[list[float]]:
+        conn = connect(app.state.db_path)  # Einstellungen bei jedem Aufruf frisch: Wechsel greift sofort
+        try:
+            s = settings.load(conn)
+        finally:
+            conn.close()
+        return ollama_embed(texts, s["ollama_url"].rstrip("/"), s["embed_model"])
+
+    app.state.embed = embed or embed_with_settings
+
+    @app.exception_handler(UserError)
+    async def user_error(request: Request, exc: UserError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(request: Request, exc: ProviderError):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
+    @app.middleware("http")
+    async def require_app_header(request: Request, call_next):
+        # Fremde Webseiten können per Formular an 127.0.0.1 posten, aber keine eigenen Header setzen (CSRF)
+        if request.method not in ("GET", "HEAD") and request.headers.get("x-studirag") != "1":
+            return JSONResponse({"detail": "Anfrage abgelehnt."}, status_code=403)
+        return await call_next(request)
+
+    # Nur unser eigener Hostname: verhindert DNS-Rebinding von fremden Webseiten
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    app.include_router(router)
+    app.include_router(settings.router)
+    app.include_router(chat.router)
+    app.include_router(cards.router)
+    app.include_router(glossary.router)
+    app.include_router(jobs.router)
+    app.include_router(quiz.router)
+    app.include_router(onboarding.router)
+    if FRONTEND_DIST.exists():
+        app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+    return app
+
+
+def run() -> None:
+    parser = argparse.ArgumentParser(prog="studirag")
+    parser.add_argument("--window", action="store_true", help="im eigenen App-Fenster statt im Browser öffnen")
+    parser.add_argument("--no-open", action="store_true", help="weder Browser noch Fenster öffnen")
+    parser.add_argument("--setup", action="store_true", help="einmalig Modelle herunterladen (braucht Internet)")
+    args = parser.parse_args()
+    if args.setup:
+        setup_models()
+        return
+
+    url = f"http://{HOST}:{PORT}"
+    if _already_running(url):  # zweiter Doppelklick: nur Fenster bzw. Browser öffnen
+        if args.window:
+            _open_window(url)
+        elif not args.no_open:
+            webbrowser.open(url)
+        return
+
+    server = uvicorn.Server(uvicorn.Config(create_app(), host=HOST, port=PORT))
+    # Warten über ein Event statt thread.join(): ein von Ctrl+C unterbrochenes join() markiert in Python 3.12
+    # den noch laufenden Thread als beendet, dann stürbe der Server ohne Herunterfahren
+    stopped = threading.Event()
+
+    def serve():
+        try:
+            server.run()
+        finally:
+            stopped.set()
+
+    threading.Thread(target=serve, daemon=True).start()
+    while not server.started and not stopped.is_set():
+        time.sleep(0.05)
+    if not server.started:
+        raise SystemExit(f"Félix konnte nicht starten: Ein anderes Programm benutzt Port {PORT}.")
+    try:
+        if args.window:
+            _open_window(url)  # blockiert, bis das Fenster geschlossen wird
+        else:
+            if not args.no_open:
+                webbrowser.open(url)
+            while not stopped.wait(0.5):
+                pass
+    except KeyboardInterrupt:
+        pass
+    # Sauber herunterfahren: beendet auch einen laufenden Docling-Kindprozess (sonst bliebe die App unsichtbar aktiv)
+    server.should_exit = True
+    stopped.wait(15)
+
+
+def _already_running(url: str) -> bool:
+    try:
+        return "counts" in httpx.get(f"{url}/api/status", timeout=1).json()
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+def _open_window(url: str) -> None:
+    import webview
+
+    if sys.platform == "darwin":  # Name in der Menüleiste „Félix.“ statt „Python“
+        try:
+            from Foundation import NSBundle
+
+            bundle = NSBundle.mainBundle()
+            (bundle.localizedInfoDictionary() or bundle.infoDictionary())["CFBundleName"] = "Félix."
+        except Exception:
+            pass
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.create_window("Félix.", url, width=1280, height=840, min_size=(900, 600))
+    webview.start(icon=str(Path(__file__).with_name("icon.png")))

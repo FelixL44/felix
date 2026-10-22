@@ -1,0 +1,183 @@
+"""Vektor- und Volltextindex in LanceDB, hybride Suche (Vektor + BM25, per Reciprocal Rank Fusion).
+
+Chunks speichern nur file_id, Seite, Überschrift und Text. Modul, Ordner und Dateiname
+kommen beim Suchen aus SQLite: Umbenennen und Verschieben ändern den Index deshalb nie.
+"""
+
+import re
+import sqlite3
+import threading
+import warnings
+from datetime import timedelta
+from pathlib import Path
+
+import lancedb
+import pyarrow as pa
+from lancedb.rerankers import RRFReranker
+
+from .storage import NotFound, Store
+
+TABLE = "chunks"
+# Deutsch und Englisch gemischt: kein sprachspezifisches Stemming und keine (englischen) Stoppwörter;
+# ascii_folding (Standard) macht „Äquilibration“ und „Latane“ suchbar wie „aquilibration“/„Latané“
+FTS_OPTIONS = {"stem": False, "remove_stop_words": False}
+# Füllwörter fliegen aus der Volltext-Anfrage: Sonst trifft BM25 bei deutschen Fragen vor allem „die/der/wie“
+# in deutschen Dokumenten und verdrängt in der Fusion die richtigen Treffer (Intel-Stack: 82 % → 91 % Treffer).
+# Im Index bleiben sie; LanceDB kennt nur eine Stoppwort-Sprache, und eigene Listen fehlen in 0.25 (Intel-Mac).
+STOPWORDS = set(
+    """aber alle allem allen aller alles als also am an andere anderen auch auf aus bei beim bin bis bist da dabei damit
+    dann das dass dazu dem den denen denn der deren des dessen deshalb die dies diese diesem diesen dieser dieses doch dort
+    du durch ein eine einem einen einer eines einige er es etwa etwas für gibt hat hatte hatten haben hier ich ihm ihn
+    ihnen ihr ihre im in ins ist ja je jede jedem jeden jeder jedes kann kein keine können könnte man mehr mich mit muss
+    müssen nach nicht nichts noch nur ob oder oft ohne sehr sein seine sich sie sind so soll sollen sowie über um und uns
+    unter viel viele vom von vor war waren warum was weil welche welchem welchen welcher welches wem wen wenn wer werden
+    wie wieso wieviel wir wird wo wurde wurden zu zum zur zwischen
+    a an and are as at be been but by can could did do does for from had has have how if into is it its many may more
+    most much not of on or should than that the their them then there these they this to was were what when where which
+    who why will with would you""".split()
+)
+CANDIDATES = 100  # je Suchart; RRF fusioniert längere Listen besser (gemessen: 20 → 88 %, 50/100 → 93 %)
+
+
+class Index:
+    def __init__(self, path: Path):
+        self.db = lancedb.connect(path)
+        self.lock = threading.Lock()  # Worker und API-Anfragen schreiben aus verschiedenen Threads
+        self._handle = None  # ein gemeinsames Tabellenobjekt, damit alle Threads denselben Stand sehen
+        self.generation = 0  # steigt bei reset(); Vektoren einer älteren Generation werden verworfen
+
+    def _table(self):
+        if self._handle is None:
+            try:
+                self._handle = self.db.open_table(TABLE)
+            except ValueError:  # noch nichts indexiert
+                return None
+        return self._handle
+
+    def reset(self) -> None:
+        """Leert den Index (z. B. neues Embedding-Modell mit anderer Vektorlänge)."""
+        with self.lock:
+            if self._table() is not None:
+                self.db.drop_table(TABLE)
+            self._handle = None
+            self.generation += 1
+
+    def replace(self, file_id: int, chunks: list[dict], vectors: list[list[float]], generation: int) -> bool:
+        """Ersetzt alle Chunks einer Datei. chunks: dicts mit page, heading, text.
+
+        False, wenn der Index seit Beginn der Verarbeitung geleert wurde (Vektoren vom alten Modell).
+        """
+        data = pa.table(
+            {
+                "file_id": pa.array([file_id] * len(chunks), pa.int64()),
+                "page": pa.array([c["page"] for c in chunks], pa.int32()),
+                "heading": pa.array([c["heading"] for c in chunks], pa.string()),
+                "text": pa.array([c["text"] for c in chunks], pa.string()),
+                "vector": pa.array(vectors, pa.list_(pa.float32(), len(vectors[0]))),
+            }
+        )
+        with self.lock:
+            if generation != self.generation:
+                return False
+            table = self._table()
+            if table is None:
+                self._handle = self.db.create_table(TABLE, data)
+                # create_fts_index ist ab 0.25 veraltet, der Nachfolger fehlt aber in 0.25 (Intel-Mac)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", DeprecationWarning)
+                    self._handle.create_fts_index("text", **FTS_OPTIONS)
+                return True
+            table.delete(f"file_id = {file_id}")
+            table.add(data)
+            return True
+
+    def delete(self, file_ids: list[int]) -> None:
+        with self.lock:
+            table = self._table()
+            if table is not None and file_ids:
+                table.delete(f"file_id IN ({','.join(str(int(i)) for i in file_ids)})")
+
+    def purge(self, conn: sqlite3.Connection) -> None:
+        """Entfernt Chunks gelöschter Dateien (protokolliert per Trigger in deleted_files)."""
+        ids = [r[0] for r in conn.execute("SELECT file_id FROM deleted_files")]
+        if not ids:
+            return
+        self.delete(ids)
+        with conn:
+            conn.execute(f"DELETE FROM deleted_files WHERE file_id IN ({','.join('?' * len(ids))})", ids)
+
+    def optimize(self) -> None:
+        """Fasst kleine Fragmente zusammen und räumt alte Versionen weg (sonst wächst der Ordner bei jeder Änderung)."""
+        with self.lock:
+            table = self._table()
+            if table is not None:
+                table.optimize(cleanup_older_than=timedelta(minutes=1))
+
+    def file_chunks(self, file_id: int) -> list[dict]:
+        """Alle Abschnitte einer Datei in Lesereihenfolge (für Karteikarten)."""
+        table = self._table()
+        if table is None:
+            return []
+        query = table.search().where(f"file_id = {int(file_id)}").select(["page", "heading", "text"])
+        return query.limit(1_000_000).to_list()
+
+    def count(self, file_id: int | None = None) -> int:
+        table = self._table()
+        if table is None:
+            return 0
+        return table.count_rows(f"file_id = {int(file_id)}" if file_id is not None else None)
+
+
+    def query(self, text: str, vector: list[float], file_ids: list[int] | None, k: int) -> list[dict]:
+        """Hybride Suche; file_ids=None durchsucht alles. Vektoren werden exakt verglichen (kein ANN-Index)."""
+        # shortcut: exakte Vektorsuche reicht für einige zehntausend Chunks; darüber einen IVF-Index anlegen
+        table = self._table()
+        if table is None or file_ids == []:
+            return []
+        terms = " ".join(w for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS)
+        if terms:
+            q = table.search(query_type="hybrid").vector(vector).text(terms).rerank(RRFReranker())
+        else:  # nur Füllwörter („Was ist das?“): Volltext brächte nur Rauschen
+            q = table.search(vector)
+        q = q.distance_type("cosine").limit(CANDIDATES)
+        if file_ids is not None:
+            q = q.where(f"file_id IN ({','.join(str(int(i)) for i in file_ids)})", prefilter=True)
+        # ohne .select(): sonst warnt Lance bei jeder Suche über fehlende Score-Spalten
+        rows = q.to_list()[:k]
+        for row in rows:  # einheitlicher Score, auch ohne Volltextteil
+            row.setdefault("_relevance_score", 1 - row.get("_distance", 1))
+        return rows
+
+
+def label(name: str, page: int | None, heading: str) -> str:
+    """„Skript.pdf, S. 4“, „Folien.pptx, Folie 7“, „Notizen.docx, Abschnitt „Power““."""
+    if page is None:
+        return f"{name}, Abschnitt „{heading.split(' › ')[-1]}“" if heading else name
+    unit = {".pptx": "Folie", ".ppt": "Folie", ".xlsx": "Blatt", ".xls": "Blatt"}.get(Path(name).suffix.lower(), "S.")
+    return f"{name}, {unit} {page}"
+
+
+def search(store: Store, index: Index, embed, text: str, folder_id: int | None, k: int) -> list[dict]:
+    """Sucht im ganzen Bestand oder in einem Ordner/Modul samt Unterordnern; ergänzt Datei, Modul und Ordner."""
+    file_ids = store.file_ids_under(folder_id) if folder_id is not None else None
+    results = []
+    for row in index.query(text, embed([text])[0], file_ids, k):
+        try:
+            file, path = store.file(row["file_id"])
+        except NotFound:  # gelöscht, Chunks noch nicht entfernt
+            continue
+        module, *folders = path.parent.relative_to(store.root).parts
+        results.append(
+            {
+                "file_id": row["file_id"],
+                "file": file["name"],
+                "module": module,
+                "folder": "/".join(folders),
+                "page": row["page"],
+                "heading": row["heading"],
+                "label": label(file["name"], row["page"], row["heading"]),
+                "text": row["text"],
+                "score": row["_relevance_score"],
+            }
+        )
+    return results

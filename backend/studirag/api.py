@@ -1,0 +1,150 @@
+from collections.abc import Iterator
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .db import connect
+from .indexing import document_pages
+from .search import search as hybrid_search
+from .storage import Conflict, Store, UserError, status_for
+
+router = APIRouter(prefix="/api")
+
+
+def store(request: Request) -> Iterator[Store]:
+    conn = connect(request.app.state.db_path)
+    try:
+        yield Store(conn, request.app.state.modules_dir)
+    finally:
+        conn.close()
+
+
+class FolderIn(BaseModel):
+    name: str
+    parent_id: int | None = None  # None = neues Modul
+
+
+class FolderPatch(BaseModel):
+    name: str | None = None
+    parent_id: int | None = None
+    chat_model: str | None = None  # nur Module; null = Standardmodell
+
+
+class FilePatch(BaseModel):
+    name: str | None = None
+    folder_id: int | None = None
+
+
+class SearchIn(BaseModel):
+    query: str = Field(min_length=1)
+    folder_id: int | None = None  # None = alle Module; sonst Modul oder Ordner samt Unterordnern
+    k: int = Field(default=5, ge=1, le=50)
+
+
+@router.get("/tree")
+def tree(s: Store = Depends(store)):
+    return s.tree()
+
+
+@router.post("/folders")
+def create_folder(body: FolderIn, s: Store = Depends(store)):
+    return {"id": s.create_folder(body.parent_id, body.name)}
+
+
+@router.patch("/folders/{folder_id}")
+def update_folder(folder_id: int, body: FolderPatch, s: Store = Depends(store)):
+    if "chat_model" in body.model_fields_set:
+        s.set_chat_model(folder_id, body.chat_model)
+    if body.name is not None or body.parent_id is not None:
+        s.update_folder(folder_id, body.name, body.parent_id)
+    return {"ok": True}
+
+
+@router.delete("/folders/{folder_id}")
+def delete_folder(folder_id: int, request: Request, s: Store = Depends(store)):
+    s.delete_folder(folder_id)
+    request.app.state.index.purge(s.conn)
+    return {"ok": True}
+
+
+@router.post("/files")
+def upload(
+    request: Request,
+    folder_id: int | None = Form(default=None),  # None = oberster Ordner der Pfade wird neues Modul
+    files: list[UploadFile] = File(),
+    paths: list[str] = Form(default=[]),  # relative Pfade bei Ordner-Uploads, parallel zu files
+    s: Store = Depends(store),
+):
+    if paths and len(paths) != len(files):
+        raise UserError("Anzahl der Pfade passt nicht zur Anzahl der Dateien.")
+    try:
+        ids = [s.save_upload(folder_id, paths[i] if paths else f.filename or "", f.file) for i, f in enumerate(files)]
+    finally:
+        request.app.state.indexer.wake()  # auch bei Teilerfolg: Gespeichertes indexieren
+    return {"ids": [i for i in ids if i is not None]}
+
+
+@router.patch("/files/{file_id}")
+def update_file(file_id: int, body: FilePatch, request: Request, s: Store = Depends(store)):
+    s.update_file(file_id, body.name, body.folder_id)
+    request.app.state.indexer.wake()  # falls sich der Dateityp geändert hat
+    return {"ok": True}
+
+
+@router.delete("/files/{file_id}")
+def delete_file(file_id: int, request: Request, s: Store = Depends(store)):
+    s.delete_file(file_id)
+    request.app.state.index.purge(s.conn)
+    return {"ok": True}
+
+
+@router.post("/files/{file_id}/retry")
+def retry(file_id: int, request: Request, s: Store = Depends(store)):
+    row, _ = s.file(file_id)
+    with s.conn:
+        s.conn.execute("UPDATE files SET status = ?, error = NULL WHERE id = ?", (status_for(row["name"]), file_id))
+    request.app.state.indexer.wake()
+    return {"ok": True}
+
+
+@router.get("/files/{file_id}/pages")
+def pages(file_id: int, request: Request, s: Store = Depends(store)):
+    """Gelesener Text je Seite/Folie, für die Ansicht von Dateien, die der Browser nicht anzeigen kann."""
+    row, _ = s.file(file_id)
+    cache = request.app.state.cache_dir / f"{row['sha256']}.json"
+    if row["status"] != "done" or not cache.exists():
+        raise Conflict("Die Datei ist noch nicht verarbeitet.")
+    return document_pages(cache)
+
+
+@router.get("/files/{file_id}/raw")
+def raw(file_id: int, download: bool = False, s: Store = Depends(store)):
+    row, path = s.file(file_id)
+    return FileResponse(
+        path,
+        filename=row["name"],
+        content_disposition_type="attachment" if download else "inline",
+        # sandbox: eine hochgeladene HTML-Datei darf kein JavaScript im App-Kontext ausführen
+        headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/rescan")
+def rescan(request: Request, s: Store = Depends(store)):
+    s.reconcile()
+    request.app.state.index.purge(s.conn)
+    request.app.state.indexer.wake()
+    return {"ok": True}
+
+
+@router.get("/status")
+def status(request: Request, s: Store = Depends(store)):
+    """Fortschritt der Indexierung; problem ist ein globales Hindernis wie „Ollama läuft nicht“."""
+    counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
+    return {"counts": counts, "problem": request.app.state.indexer.problem}
+
+
+@router.post("/search")
+def search(body: SearchIn, request: Request, s: Store = Depends(store)):
+    return hybrid_search(s, request.app.state.index, request.app.state.embed, body.query, body.folder_id, body.k)

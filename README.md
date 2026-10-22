@@ -1,0 +1,129 @@
+# Félix. – dein Lernassistent für die eigenen Unterlagen
+
+Félix ordnet deine Vorlesungsfolien, Skripte und Paper nach Modulen und beantwortet Fragen dazu. Jede Antwort zeigt,
+auf welche Stelle in deinen Unterlagen sie sich stützt. Ein Klick darauf öffnet die Datei genau an dieser Seite.
+
+**Alles bleibt auf deinem Laptop.** Deine Dateien, die Suche und das Sprachmodell laufen nur hier. Es wird nichts ins
+Internet geschickt. Damit erfüllst du die Regel deiner Uni, Skripte und Paper nicht in KI-Dienste außerhalb der EU zu laden.
+
+---
+
+## 1. Einmal einrichten (ca. 30–60 Minuten, braucht Internet)
+
+1. Leg den Ordner **Felix** an einen festen Ort, z. B. in deinen Ordner „Dokumente“. Später nicht mehr verschieben.
+2. Öffne den Ordner und klicke mit der **rechten Maustaste** auf **Einrichten.command** → **Öffnen** → **Öffnen**.
+   - Kommt stattdessen die Meldung „kann nicht geöffnet werden“: Öffne **Systemeinstellungen → Datenschutz & Sicherheit**,
+     scrolle nach unten und klicke bei „Einrichten.command“ auf **Dennoch öffnen**.
+3. Es öffnet sich ein Fenster mit Text. Das ist normal: Félix installiert dort seine Programmteile (einige Minuten).
+4. Danach öffnet sich Félix von selbst, begrüßt dich und richtet den Rest mit dir ein: Er zeigt dir, wo du **Ollama**
+   herunterlädst (das Programm, in dem das Sprachmodell läuft), merkt von selbst, wenn es läuft, und lädt dann seine
+   Modelle (ca. 6 GB) mit Fortschrittsbalken. Zum Schluss zeigt er dir in einem kurzen Rundgang alles, was er kann.
+
+## 2. Félix starten
+
+- Doppelklick auf **Félix.** im Ordner Felix. Es öffnet sich ein eigenes Fenster.
+- **Tipp:** Zieh **Félix.** aus dem Ordner in dein **Dock**. Dann startest du es wie jedes andere Programm.
+- Ollama sollte laufen (Lama in der Menüleiste). Félix versucht, es selbst zu starten.
+- Beenden: einfach das Fenster schließen.
+
+Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster dabei offen lassen.
+
+## 3. So benutzt du Félix
+
+**Unterlagen ablegen (Bereich „Dateien“)**
+- Links auf **+ Neues Modul**, z. B. „Entwicklungspsychologie“. Darin findest du schon die Ordner Vorlesungsfolien, Paper und Notizen.
+- Dateien oder ganze Ordner aus dem Finder **ins Fenster ziehen**. Auf einen Ordner gezogen, landen sie direkt dort.
+- Hast du schon einen fertigen Ordner pro Fach? Zieh ihn auf die **Modulliste links**, dann wird er ein neues Modul.
+- Neue Dateien werden im Hintergrund gelesen. Unten links steht „Lese Dateien ein …“, bei den Dateien „wartet“ oder
+  „wird gelesen“. Bei vielen oder langen Dateien kann das beim ersten Mal eine Weile dauern. Du kannst trotzdem weiterarbeiten.
+- „nicht durchsuchbar“ heißt: Die Datei ist gespeichert, aber ihr Inhalt fließt nicht in die Antworten ein (z. B. SPSS-Dateien).
+
+**Fragen stellen (Bereich „Chat“)**
+- Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
+- Frage eintippen, Enter drücken. Die Antwort erscheint Wort für Wort.
+- Die kleinen Zahlen **[1]** und die Liste darunter sind die Belege. Ein Klick öffnet die Datei an der Stelle.
+- **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
+- Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
+- Auf älteren Laptops kann die erste Antwort eine Minute und länger dauern. **Schnellmodus** (Haken oben rechts im Chat):
+  Félix liest nur die 3 besten Stellen statt 5 und antwortet knapper. Das ist spürbar schneller, findet aber etwas
+  seltener die richtige Stelle. Bei wichtigen Fragen ohne Schnellmodus nachfragen.
+
+**Suchen (Feld oben links)**
+- Ein Wort oder eine Frage eintippen, Enter. Félix zeigt die passenden Stellen aus allen Modulen, das Wort ist markiert.
+- Ein Klick auf den Dateinamen öffnet die Datei an der Stelle. Gefunden wird auch, was nur sinngemäß passt
+  (z. B. „object permanence“ zu „Objektpermanenz“).
+
+**Lernen (Bereich „Lernen“)**
+
+Links ein Modul wählen. Oben wählst du zwischen **Karteikarten**, **Frag mich ab** und **Glossar**.
+
+*Karteikarten:* Jedes Modul hat seinen eigenen Karteikasten. Karten entstehen auf drei Wegen:
+- **Aus Datei erstellen**: Félix schlägt Karten aus einer Vorlesung oder einem Paper vor. Das läuft im Hintergrund und kann
+  ein paar Minuten dauern. Die Vorschläge findest du dann unter **Vorschläge**: übernehmen, bearbeiten oder verwerfen.
+  (Auch im Bereich „Dateien“ an jeder Datei: mit der Maus darüber → **Karteikarten**.)
+- **Aus dem Chat oder der Abfrage**: **Als Karteikarte speichern**.
+- **Selbst schreiben**: **Neue Karte**.
+
+Zum Lernen Karte anklicken (oder Leertaste), dann **Kann ich gut**, **Kann ich weniger gut** oder **Verwerfen** (löscht die
+Karte). Was du weniger gut kannst, kommt in jeder Runde zuerst dran.
+
+*Frag mich ab:* Félix stellt dir eine Frage zu einer zufälligen Stelle aus deinen Unterlagen. Du antwortest in eigenen Worten,
+Félix sagt **Richtig**, **Teilweise richtig** oder **Leider nicht richtig** und zeigt, was in deinen Unterlagen steht, mit Quelle.
+Die nächste Frage bereitet Félix schon vor, während du antwortest.
+
+*Glossar:* Fachbegriffe mit kurzer Erklärung und Quelle, alphabetisch. **Aus Datei sammeln** lässt Félix die Begriffe einer
+Datei heraussuchen, **Neuer Begriff** legt selbst einen an. Über das Suchfeld findest du einen Begriff schnell wieder.
+
+Prüf, was Félix vorschlägt, kurz nach: Das Modell kann sich irren, deshalb steht überall die Quelle dabei.
+
+**Hell oder dunkel:** Unter **Einstellungen → Darstellung**. Normalerweise richtet sich Félix nach deinem Mac.
+
+**Name ändern oder Rundgang wiederholen:** Unter **Einstellungen → Félix**. Dort prüft Félix auch noch einmal, ob Ollama
+und alle Modelle da sind, und lädt fehlende nach.
+
+Unterstützt werden PDF (auch eingescannt), PowerPoint, Word, Excel, Text, Markdown, HTML und Bilder (Fotos von Tafelbildern).
+Alte Formate (.doc, .ppt, .xls) gehen nur, wenn [LibreOffice](https://de.libreoffice.org) installiert ist. Sonst die Datei in
+Word oder PowerPoint öffnen und neu als .docx bzw. .pptx speichern.
+
+## 4. Deine Daten sichern
+
+Alles liegt im Ordner **StudiRAG** (der ursprüngliche Projektname) in deinem Benutzerordner (im Finder: Gehe zu → Benutzerordner). Darin:
+- **Module**: deine Dateien, ganz normal in Ordnern. Die kannst du auch ohne die App öffnen.
+- **.studirag** (versteckt): Suchindex und Chatverläufe.
+
+**Sichern = den ganzen Ordner StudiRAG kopieren**, z. B. mit Time Machine oder auf einen USB-Stick.
+Dateien, die du in der App löschst, landen im Papierkorb und lassen sich dort wiederherstellen.
+
+## 5. Wenn etwas nicht klappt
+
+| Was du siehst | Was hilft |
+|---|---|
+| Gelber Hinweis „Ollama ist nicht erreichbar“ | Ollama aus dem Programme-Ordner starten. Unter **Einstellungen → Verbindung testen** steht, was sonst noch fehlt. |
+| „Das Modell … fehlt“ | Programm **Terminal** öffnen, den angezeigten Befehl (z. B. `ollama pull qwen2.5:7b`) eintippen, Enter. |
+| Eine Datei zeigt „Fehler“ | Die Meldung darunter erklärt den Grund. Bei Bedarf mit der Maus über die Datei → **Erneut versuchen**. |
+| Antworten sind sehr langsam | Unter **Einstellungen** ein kleineres Chat-Modell wählen. Frag deinen Bruder, welches gut passt. |
+| Dateien im Finder geändert, App zeigt alten Stand | Im Bereich „Dateien“ auf **Neu einlesen** klicken. |
+| Gelber Hinweis „Achtung: … verlässt den Rechner“ | In den Einstellungen ist ein Server außerhalb deines Laptops eingetragen. Zurück auf „Ollama auf diesem Rechner“ stellen, wenn das nicht gewollt ist. |
+
+Wenn gar nichts geht: In `~/Library/Logs/Felix.log` steht, was beim Start passiert ist. Das hilft deinem Bruder bei der Fehlersuche.
+
+**Wie schnell ist mein Laptop?** Doppelklick auf **Tempotest.command** (dauert 5–30 Minuten, lädt einmalig ein kleines
+Vergleichsmodell, ca. 2 GB). Am Ende steht eine Zeile, die mit `TEMPOTEST` beginnt. Die enthält nur Messwerte, keine Unterlagen, und
+hilft bei der Wahl des passenden Modells.
+
+---
+
+<details>
+<summary>Windows</summary>
+
+1. Doppelklick auf **Einrichten.bat** (installiert uv und die Programmbibliotheken). Warnt Windows („Der Computer wurde
+   durch Windows geschützt“): **Weitere Informationen → Trotzdem ausführen**.
+2. Félix öffnet sich danach im Browser und richtet Ollama und die Modelle mit dir ein.
+3. Später starten mit Doppelklick auf **start.bat**. Das schwarze Fenster offen lassen.
+
+Unter Windows bisher nicht getestet. Falls die Einrichtung hängt: im Ordner `backend` eine Eingabeaufforderung öffnen,
+`set PYTHONPATH=%CD%`, `uv sync --frozen --no-dev`, dann `uv run studirag --setup`.
+
+</details>
+
+Für Entwickler: Aufbau, Entscheidungen und Befehle stehen in [CLAUDE.md](CLAUDE.md).

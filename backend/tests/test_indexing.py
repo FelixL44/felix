@@ -1,0 +1,162 @@
+"""Warteschlange, Status und Index-Pflege. Docling ist hier durch eine Attrappe ersetzt (schnell)."""
+
+import os
+from concurrent.futures.process import BrokenProcessPool
+
+import pytest
+
+from studirag import indexing
+from studirag.db import connect
+from studirag.providers import EmbedderUnavailable
+
+
+@pytest.fixture
+def parsed(monkeypatch):
+    """Ersetzt Docling: liefert zwei Chunks und zählt die Aufrufe."""
+    calls = []
+
+    def fake(path, sha, cache_dir):
+        calls.append(path)
+        return [{"page": 1, "heading": "", "text": f"Inhalt von {path}"}, {"page": 2, "heading": "", "text": "Seite 2"}]
+
+    monkeypatch.setattr(indexing, "process_document", fake)
+    return calls
+
+
+def module_with_files(c, *names):
+    mid = c.post("/api/folders", json={"name": "Statistik II"}).json()["id"]
+    r = c.post("/api/files", data={"folder_id": mid, "paths": list(names)}, files=[("files", ("x", n.encode())) for n in names])
+    return mid, r.json()["ids"]
+
+
+def files(c):
+    return {f["name"]: f for f in c.get("/api/tree").json()["files"]}
+
+
+def drain(c):
+    return c.app.state.indexer.drain()
+
+
+def test_new_files_are_indexed_and_other_formats_marked(client, parsed):
+    _, (txt, sav) = module_with_files(client, "notiz.txt", "daten.sav")
+    assert files(client)["notiz.txt"]["status"] == "pending"
+    assert files(client)["daten.sav"]["status"] == "unsupported"
+
+    assert drain(client) == 1
+    assert files(client)["notiz.txt"]["status"] == "done"
+    assert client.app.state.index.count(txt) == 2
+    assert client.get("/api/status").json() == {"counts": {"done": 1, "unsupported": 1}, "problem": None}
+
+
+def test_delete_removes_chunks_also_for_whole_folders(client, parsed):
+    mid, (a, b) = module_with_files(client, "a.txt", "Sub/b.txt")
+    drain(client)
+    index = client.app.state.index
+    assert index.count() == 4
+
+    client.delete(f"/api/files/{a}")
+    assert index.count(a) == 0 and index.count(b) == 2
+    sub = next(f["id"] for f in client.get("/api/tree").json()["folders"] if f["name"] == "Sub")
+    client.delete(f"/api/folders/{sub}")  # Datei b fällt per Kaskade weg
+    assert index.count() == 0
+    conn = connect(client.app.state.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM deleted_files").fetchone()[0] == 0
+
+
+def test_moving_and_renaming_keep_the_index(client, parsed):
+    mid, (a,) = module_with_files(client, "a.txt")
+    drain(client)
+    paper = next(f["id"] for f in client.get("/api/tree").json()["folders"] if f["name"] == "Paper")
+    client.patch(f"/api/files/{a}", json={"folder_id": paper, "name": "b.txt"})
+    assert files(client)["b.txt"]["status"] == "done"
+    assert drain(client) == 0 and len(parsed) == 1
+
+
+def test_changing_extension_changes_status(client, parsed):
+    _, (a,) = module_with_files(client, "notiz")  # ohne Endung
+    assert files(client)["notiz"]["status"] == "unsupported"
+    client.patch(f"/api/files/{a}", json={"name": "notiz.txt"})
+    assert files(client)["notiz.txt"]["status"] == "pending"
+
+
+def test_only_changed_content_is_reindexed(client, parsed, data_dir):
+    module_with_files(client, "a.txt")
+    drain(client)
+    path = data_dir / "Module/Statistik II/a.txt"
+
+    os.utime(path, (1, 1))  # nur Datum geändert, Inhalt gleich
+    client.post("/api/rescan")
+    assert files(client)["a.txt"]["status"] == "done"
+
+    path.write_text("neuer Inhalt")
+    client.post("/api/rescan")
+    assert files(client)["a.txt"]["status"] == "pending"
+    drain(client)
+    assert files(client)["a.txt"]["status"] == "done" and len(parsed) == 2
+
+
+def test_ollama_down_pauses_instead_of_failing(client, parsed):
+    module_with_files(client, "a.txt", "b.txt")
+    indexer = client.app.state.indexer
+    real_embed = indexer.embed
+
+    def down(texts):
+        raise EmbedderUnavailable("Ollama ist nicht erreichbar.")
+
+    indexer.embed = down
+    assert drain(client) == 0
+    assert {f["status"] for f in files(client).values()} == {"pending"}
+    assert client.get("/api/status").json()["problem"] == "Ollama ist nicht erreichbar."
+
+    indexer.embed = real_embed
+    assert drain(client) == 2
+    assert client.get("/api/status").json()["problem"] is None
+
+
+def test_errors_are_shown_and_can_be_retried(client, monkeypatch):
+    def broken(path, sha, cache_dir):
+        raise indexing.IndexingError("Die Datei konnte nicht gelesen werden.")
+
+    monkeypatch.setattr(indexing, "process_document", broken)
+    _, (a,) = module_with_files(client, "kaputt.pdf")
+    drain(client)
+    assert files(client)["kaputt.pdf"]["error"] == "Die Datei konnte nicht gelesen werden."
+
+    client.post(f"/api/files/{a}/retry")
+    assert files(client)["kaputt.pdf"]["status"] == "pending"
+    assert files(client)["kaputt.pdf"]["error"] is None
+
+
+def test_crashed_reader_marks_file_and_restarts(client, monkeypatch):
+    def crash(path, sha, cache_dir):
+        raise BrokenProcessPool()
+
+    monkeypatch.setattr(indexing, "process_document", crash)
+    module_with_files(client, "riesig.pdf")
+    drain(client)
+    assert "abgestürzt" in files(client)["riesig.pdf"]["error"]
+    assert client.app.state.indexer._executor is None  # nächster Versuch mit frischem Kindprozess
+
+
+def test_file_deleted_while_processing_leaves_no_chunks(client, monkeypatch):
+    def delete_meanwhile(path, sha, cache_dir):
+        conn = connect(client.app.state.db_path)
+        with conn:
+            conn.execute("DELETE FROM files")
+        return [{"page": 1, "heading": "", "text": "x"}]
+
+    monkeypatch.setattr(indexing, "process_document", delete_meanwhile)
+    _, (a,) = module_with_files(client, "a.txt")
+    drain(client)
+    assert client.app.state.index.count(a) == 0
+
+
+def test_restart_resumes_interrupted_files(client, parsed):
+    module_with_files(client, "a.txt")
+    conn = connect(client.app.state.db_path)
+    with conn:
+        conn.execute("UPDATE files SET status = 'processing'")
+    indexer = client.app.state.indexer
+    indexer.start()  # setzt hängengebliebene Dateien zurück und arbeitet sie im Hintergrund ab
+    indexer.stop()
+    assert files(client)["a.txt"]["status"] in ("pending", "done")

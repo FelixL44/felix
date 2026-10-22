@@ -1,0 +1,99 @@
+import sqlite3
+from pathlib import Path
+
+# Jede Migration läuft genau einmal; PRAGMA user_version merkt sich den Stand.
+MIGRATIONS = [
+    """
+    CREATE TABLE folders (
+        id INTEGER PRIMARY KEY,
+        parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,  -- NULL = Modul
+        name TEXT NOT NULL COLLATE NOCASE,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    -- IFNULL, weil UNIQUE mehrere NULL-Eltern erlauben würde (doppelte Modulnamen)
+    CREATE UNIQUE INDEX folders_unique_name ON folders(IFNULL(parent_id, 0), name);
+    CREATE TABLE files (
+        id INTEGER PRIMARY KEY,
+        folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        name TEXT NOT NULL COLLATE NOCASE,
+        size INTEGER NOT NULL,
+        mtime REAL NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (folder_id, name)
+    );
+    """,
+    """
+    -- status: pending | processing | done | error | unsupported
+    ALTER TABLE files ADD COLUMN status TEXT NOT NULL DEFAULT 'pending';
+    ALTER TABLE files ADD COLUMN error TEXT;  -- verständliche Meldung bei status = error
+    ALTER TABLE files ADD COLUMN sha256 TEXT;  -- Inhalt, der zuletzt indexiert wurde
+    CREATE INDEX files_status ON files(status);
+    -- Jede gelöschte Datei (auch per Ordner-Kaskade) landet hier, bis ihre Chunks aus dem Index entfernt sind
+    CREATE TABLE deleted_files (file_id INTEGER NOT NULL);
+    CREATE TRIGGER files_deleted AFTER DELETE ON files BEGIN
+        INSERT INTO deleted_files (file_id) VALUES (old.id);
+    END;
+    """,
+    """
+    ALTER TABLE folders ADD COLUMN chat_model TEXT;  -- nur bei Modulen: eigenes Chat-Modell
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- value als JSON
+    CREATE TABLE chats (
+        id INTEGER PRIMARY KEY,
+        module_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,  -- NULL = modulübergreifend
+        folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,  -- engerer Suchbereich im Modul
+        title TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,  -- user | assistant
+        content TEXT NOT NULL,
+        sources TEXT,  -- JSON, nur bei Antworten
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
+    """
+    CREATE TABLE cards (
+        id INTEGER PRIMARY KEY,
+        module_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,  -- Karteikasten = Modul
+        front TEXT NOT NULL,
+        back TEXT NOT NULL,
+        file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,  -- Quelle, falls es eine gibt
+        page INTEGER,
+        status TEXT NOT NULL DEFAULT 'active',  -- draft = Vorschlag des Modells, noch nicht geprüft
+        level INTEGER NOT NULL DEFAULT 0,  -- 0 = kann ich weniger gut; steigt mit „kann ich gut“
+        last_seen TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX cards_module ON cards(module_id, status);
+    """,
+    """
+    CREATE TABLE glossary (
+        id INTEGER PRIMARY KEY,
+        module_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        term TEXT NOT NULL COLLATE NOCASE,
+        definition TEXT NOT NULL,
+        file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+        page INTEGER,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (module_id, term)  -- derselbe Begriff aus mehreren Dateien: der erste bleibt
+    );
+    """,
+]
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    # check_same_thread=False: FastAPI öffnet die Verbindung (Dependency) und bearbeitet die Anfrage oft in
+    # verschiedenen Threads. Sicher, weil jede Verbindung nur einer Anfrage gehört und nie gleichzeitig benutzt wird.
+    conn = sqlite3.connect(path, timeout=10, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA journal_mode = WAL")
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    for number, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+        conn.executescript(f"BEGIN; {sql}; PRAGMA user_version = {number}; COMMIT;")
