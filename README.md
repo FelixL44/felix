@@ -42,7 +42,8 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
 - Frage eintippen, Enter drücken. Sofort erscheinen die Stellen, die Félix gefunden hat: Du kannst schon darin lesen
   (Klick öffnet die Datei), während Félix die Antwort schreibt. Die Antwort erscheint dann Wort für Wort.
-- Die kleinen Zahlen **[1]** und die Liste darunter sind die Belege. Ein Klick öffnet die Datei an der Stelle.
+- Die kleinen Zahlen **[1]** und die Liste darunter sind die Belege. Mit der Maus darüber siehst du einen Ausschnitt,
+  ein Klick öffnet die Datei an der Stelle, und die Stelle ist gelb markiert (bei eingescannten PDFs nur die Seite).
 - **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
 - Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
 - Auf älteren Laptops kann die erste Antwort eine Minute und länger dauern. **Schnellmodus** (Haken oben rechts im Chat):
