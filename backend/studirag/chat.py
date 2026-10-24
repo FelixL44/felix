@@ -8,14 +8,16 @@ import json
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
+from threading import Thread
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from . import jobs
 from .api import store
 from .db import connect
-from .providers import ProviderError, get_provider
+from .providers import ProviderError, get_provider, warm_up
 from .search import label, search
 from .settings import load
 from .storage import NotFound, Store, UserError
@@ -131,8 +133,7 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     """Antwort als NDJSON-Stream: {type: sources}, {type: token}…, dann {type: done} oder {type: error}."""
     chat = _chat(s, chat_id)
     settings = load(s.conn)
-    module = s.folder(chat["module_id"]) if chat["module_id"] else None
-    model = (module["chat_model"] if module else None) or settings["chat_model"]
+    model = _chat_model(s, settings, chat["module_id"])
     if not model:
         raise UserError("Bitte zuerst in den Einstellungen ein Chat-Modell auswählen.")
 
@@ -164,6 +165,29 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         start = partial(iter, [f"{NOTHING_FOUND} In diesem Bereich gibt es noch keine durchsuchbaren Dateien."])
     question = (chat_id, body.content, chat["title"] == NEW_TITLE)
     return StreamingResponse(_stream(request.app.state.db_path, question, sources, start), media_type="application/x-ndjson")
+
+
+def _chat_model(s: Store, settings: dict, module_id: int | None) -> str:
+    """Eigenes Modell des Moduls, sonst das Standard-Chatmodell."""
+    module = s.folder(module_id) if module_id else None
+    return (module["chat_model"] if module else None) or settings["chat_model"]
+
+
+class WarmupIn(BaseModel):
+    folder_id: int | None = None  # Modul oder Ordner darin: das Modul kann ein eigenes Chat-Modell haben
+    learn: bool = False  # Lernmodell (Karten, Glossar, Abfrage) statt Chat-Modell
+
+
+@router.post("/warmup")
+def warmup(body: WarmupIn, s: Store = Depends(store)):
+    """Lädt die Modelle schon beim Öffnen von Chat oder Lernen; antwortet sofort, geladen wird im Hintergrund."""
+    settings = load(s.conn)
+    if body.learn:
+        model = jobs.learning_model(settings)
+    else:
+        model = _chat_model(s, settings, s.module_of(body.folder_id) if body.folder_id is not None else None)
+    Thread(target=warm_up, args=(settings, model), daemon=True).start()
+    return {"ok": True}
 
 
 def _line(**event) -> str:

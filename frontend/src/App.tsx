@@ -81,6 +81,11 @@ export default function App() {
     return () => clearInterval(timer)
   }, [load])
 
+  // Modelle vorladen, sobald Chat oder Lernen offen ist: das erste Laden kostet sonst bis zu einer Minute
+  useEffect(() => {
+    if (view === 'chat' || view === 'learn') send('POST', '/warmup', { folder_id: moduleId, learn: view === 'learn' }).catch(() => {})
+  }, [view, moduleId])
+
   const modules = tree.folders.filter((f) => f.parent_id === null).sort(byName)
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
 

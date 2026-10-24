@@ -29,13 +29,33 @@ def short(name: str) -> str:
 
 def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     try:
-        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts}, timeout=TIMEOUT)
+        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT)
     except httpx.TransportError:
         raise EmbedderUnavailable("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
     if r.status_code == 404:
         raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Im Terminal laden mit: ollama pull {model}")
     r.raise_for_status()
     return r.json()["embeddings"]
+
+
+def warm_up(settings: dict, model: str) -> None:
+    """Lädt Such- und Sprachmodell in Ollama, bevor die erste Frage kommt (Fehler egal: dann lädt die Frage selbst).
+
+    Das erste Laden kostet sonst bis zu einer Minute (Windows-Test: erste Antwort 50 s, danach 5–7 s).
+    num_ctx muss zur echten Anfrage passen, sonst lädt Ollama das Modell noch einmal neu (gemessen).
+    """
+    url = settings["ollama_url"].rstrip("/")
+    calls = []
+    if model and settings["provider"] == "ollama":
+        options = {"num_ctx": settings["num_ctx"]}
+        calls.append(("/api/chat", {"model": model, "messages": [], "keep_alive": "30m", "options": options}))
+    # Suchmodell erst danach: lädt Ollama das große Modell als zweites, wirft es das kleine wieder hinaus (gemessen)
+    calls.append(("/api/embed", {"model": settings["embed_model"], "input": "x", "keep_alive": "30m"}))
+    for path, body in calls:
+        try:
+            httpx.post(f"{url}{path}", json=body, timeout=TIMEOUT)
+        except httpx.HTTPError:
+            pass
 
 
 def _open_stream(url: str, body: dict, headers: dict, unreachable: str) -> tuple[httpx.Client, httpx.Response]:
