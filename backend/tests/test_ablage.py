@@ -84,11 +84,13 @@ def test_folder_upload_without_target_becomes_module(client, data_dir):
     assert r.status_code == 400 and "Modul" in r.json()["detail"]
 
 
-def test_same_name_keeps_both(client, data_dir):
+def test_same_name_keeps_both_unless_it_is_the_same_file(client, data_dir):
     paper = child(client, new_module(client), "Paper")
-    upload(client, paper, ("a.pdf", b"1"))
+    first = upload(client, paper, ("a.pdf", b"1")).json()["ids"]
     upload(client, paper, ("A.pdf", b"2"))
+    assert upload(client, paper, ("a.pdf", b"1")).json()["ids"] == first  # ganzer Ordner noch einmal hineingezogen
     assert sorted(f["name"] for f in tree(client)["files"]) == ["A (2).pdf", "a.pdf"]
+    assert not list((data_dir / "Module").rglob("*.part"))
 
 
 def test_rename_and_move(client, data_dir):
@@ -150,6 +152,29 @@ def test_rescan_picks_up_changes_made_outside_the_app(client, data_dir):
     assert child(client, mid, "Paper") == paper  # IDs bleiben stabil
     assert {f["name"] for f in t["folders"]} == {"Statistik II", "Vorlesungsfolien", "Paper", "Extern", "Tief"}
     assert {f["name"] for f in t["files"]} == {"bleibt.txt", "neu.txt"}
+
+
+def test_rescan_keeps_folders_renamed_in_finder(client, data_dir):
+    """Am Modul hängen Karten, Glossar und Chats: Umbenennen im Finder darf es nicht löschen und neu anlegen."""
+    mid = new_module(client, "Entwicklung")
+    paper = child(client, mid, "Paper")
+    upload(client, paper, ("piaget.txt", b"Objektpermanenz"))
+    empty = new_module(client, "Methoden")  # ohne Dateien, nur mit eigenen Karten
+    for module in (mid, empty):
+        assert client.post("/api/cards", json={"front": "F", "back": "B", "module_id": module}).status_code == 200
+    client.post("/api/glossary", json={"term": "Assimilation", "definition": "D", "module_id": mid})
+    client.post("/api/chats", json={"folder_id": paper})
+    base = data_dir / "Module"
+    os.rename(base / "Entwicklung", base / "Entwicklungspsychologie")
+    os.rename(base / "Entwicklungspsychologie/Paper", base / "Entwicklungspsychologie/paper")  # nur Groß/Klein
+    os.rename(base / "Methoden", base / "Methodenlehre")
+
+    assert client.post("/api/rescan").status_code == 200
+    assert (child(client, None, "Entwicklungspsychologie"), child(client, mid, "paper")) == (mid, paper)
+    assert child(client, None, "Methodenlehre") == empty
+    assert len(client.get("/api/cards").json()) == 2
+    assert len(client.get("/api/glossary").json()) == 1
+    assert client.get("/api/chats").json()[0]["folder_id"] == paper
 
 
 def test_blocks_foreign_hosts_and_requests_without_app_header(client):

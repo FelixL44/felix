@@ -90,7 +90,7 @@ export function Files({ tree, module, run, upload, openFile, notify }: Props) {
           ? `„${item.name}“ wird in den Papierkorb verschoben.`
           : `„${item.name}“ und ${count === 1 ? 'eine Datei' : `${count} Dateien`} darin werden in den Papierkorb verschoben.`
       message += ' Dort kannst du sie wiederherstellen.'
-      if (kind === 'folder' && (item as Folder).parent_id === null) message += ' Die Chats dieses Moduls werden endgültig gelöscht.'
+      if (kind === 'folder' && (item as Folder).parent_id === null) message += ' Die Chats, Karteikarten und das Glossar dieses Moduls werden endgültig gelöscht.'
       const ok = await ask({ title: 'Löschen?', message, confirm: 'In den Papierkorb', danger: true })
       if (ok !== null) await run(() => send('DELETE', `/${kind}s/${item.id}`))
     },

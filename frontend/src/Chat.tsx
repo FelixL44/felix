@@ -40,7 +40,9 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
   useEffect(() => {
     loadChats().catch((e) => setError(e.message)) // Modulwechsel: App legt Chat per key neu an
   }, [loadChats])
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages, waiting])
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' }) // nicht zurückgeben: neuere Browser liefern ein Promise, React hielte es für die Aufräumfunktion
+  }, [messages, waiting])
 
   async function openChat(id: number) {
     setError(null)
@@ -81,18 +83,21 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
         setChatId(id)
       }
       setMessages((m) => [...m, { role: 'user', content }, { role: 'assistant', content: '' }])
+      let answered = false
       await streamChat(id, content, (e) => {
         if (e.type === 'sources') update((last) => ({ ...last, sources: e.sources }))
         if (e.type === 'token') {
+          answered = true
           clearInterval(timer)
           setWaiting(null)
           update((last) => ({ ...last, content: last.content + e.text }))
         }
+        if (e.type === 'error' && !answered) throw new Error(e.detail)
         if (e.type === 'error') update((last) => ({ ...last, error: e.detail }))
         if (e.type === 'done') update((last) => ({ ...last, id: e.message_id }))
       })
     } catch (e) {
-      // Fehler vor der Antwort (z. B. Ollama aus): nichts wurde gespeichert → Frage zurück ins Eingabefeld
+      // Fehler vor dem ersten Wort (z. B. Ollama aus): nichts wurde gespeichert → Frage zurück ins Eingabefeld
       setMessages((m) => (m.at(-1)?.role === 'assistant' && !m.at(-1)?.content ? m.slice(0, -2) : m))
       setInput(content)
       setError((e as Error).message)
@@ -195,15 +200,21 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
             ),
           )}
           {waiting !== null && (
-            <p role="status" className="text-gray-500">
-              Liest die Quellen … {waiting} s
-              {waiting >= 20 && (
-                <span className="block text-sm">
-                  Auf älteren Laptops kann die erste Antwort eine Minute dauern.
-                  {!fastMode && ' Mit dem Schnellmodus oben rechts geht es schneller.'}
-                </span>
-              )}
-            </p>
+            <div role="status" className="flex items-start gap-3 text-gray-500">
+              <Felix mood="idea" className="h-9 shrink-0" />
+              <p>
+                <span className="animate-pulse">
+                  {messages.at(-1)?.sources ? 'Félix schreibt deine Antwort' : 'Félix sucht in deinen Unterlagen'} …
+                </span>{' '}
+                <span className="tabular-nums">{waiting} s</span>
+                {waiting >= 20 && (
+                  <span className="block text-sm">
+                    Auf älteren Laptops kann die erste Antwort eine Minute dauern. Lies ruhig schon in den Stellen oben.
+                    {!fastMode && ' Mit dem Schnellmodus oben rechts geht es schneller.'}
+                  </span>
+                )}
+              </p>
+            </div>
           )}
           <div ref={end} />
         </div>
@@ -265,6 +276,28 @@ function Answer({ message, onSource, onSaveCard }: { message: Message; onSource:
       </button>
     </li>
   )
+  if (!message.content && !message.error && sources.length)
+    // Noch kein Wort vom Modell (auf älteren Laptops Minuten): die gefundenen Stellen schon zum Lesen anbieten
+    return (
+      <div className="max-w-[90%] rounded-xl border border-gray-200 bg-gray-50 p-4">
+        <p className="mb-3 text-sm font-medium text-gray-600">Diese Stellen habe ich gefunden. Du kannst schon reinlesen:</p>
+        <ul className="space-y-2">
+          {sources.map((s) => (
+            <li key={s.n}>
+              <button
+                onClick={() => onSource(s)}
+                className="block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-left hover:border-blue-400 focus:outline-2 focus:outline-blue-500"
+              >
+                <span className="text-sm font-medium text-blue-700">
+                  [{s.n}] {s.label}
+                </span>
+                <span className="mt-0.5 line-clamp-2 text-sm text-gray-600">{s.text.replace(/\s+/g, ' ')}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
   return (
     <div className="max-w-[90%]">
       <div className="whitespace-pre-wrap leading-relaxed">{format(message.content, sources, onSource)}</div>

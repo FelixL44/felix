@@ -39,6 +39,25 @@ def test_question_comes_from_a_long_section_in_the_chosen_module(c, monkeypatch)
     assert model.calls[0][0] == "qwen2.5:7b"
 
 
+def test_multiple_choice_mixes_the_options_and_marks_the_right_one(c, monkeypatch):
+    good = {
+        "kernaussage": "Objektpermanenz entsteht im sensomotorischen Stadium.",
+        "frage": "Wann entsteht Objektpermanenz?",
+        "richtig": "Im sensomotorischen Stadium",
+        "falsch": ["Im präoperationalen Stadium", "Im konkret-operationalen Stadium", "Im formal-operationalen Stadium"],
+    }
+    twice = {**good, "falsch": ["Im präoperationalen Stadium", "im präoperationalen Stadium", "Nie"]}
+    model = Replies(twice, good)  # doppelte Antwort: neuer Versuch
+    monkeypatch.setattr(quiz, "get_provider", model)
+    r = c.post("/api/quiz/question", json={"folder_id": folder(c, "Entwicklungspsychologie"), "choice": True})
+    assert r.status_code == 200, r.text
+    q = r.json()
+    assert sorted(q["options"]) == sorted([good["richtig"], *good["falsch"]])
+    assert q["options"][q["correct"]] == q["expected"] == "Im sensomotorischen Stadium"
+    assert q["explanation"] == good["kernaussage"]
+    assert len(model.calls) == 2 and "Multiple-Choice" in model.calls[0][1][0]["content"]
+
+
 def test_question_needs_indexed_files(c):
     r = c.post("/api/quiz/question", json={"folder_id": c.post("/api/folders", json={"name": "Leer"}).json()["id"]})
     assert r.status_code == 400 and "keine eingelesenen Dateien" in r.json()["detail"]

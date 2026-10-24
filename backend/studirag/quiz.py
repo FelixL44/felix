@@ -34,6 +34,37 @@ Regeln:
 - „antwort“: die erwartete Antwort in ein bis zwei Sätzen, nur aus dem Abschnitt.
 - Verwende die üblichen deutschen Fachbegriffe der Psychologie.
 - Enthält der Abschnitt nichts Lernbares (z. B. Literaturverzeichnis, Inhaltsverzeichnis, Formalien), lass „frage“ leer."""
+# Multiple Choice: bewertet wird ohne zweiten Modellaufruf, auf älteren Laptops spart das eine Minute je Frage.
+# „kernaussage“ steht vorn, weil das Modell in dieser Reihenfolge schreibt: erst das Wesentliche finden, dann danach
+# fragen (ohne das fragte qwen2.5:7b oft nach Methodendetails, und Frage und Antwort passten nicht zusammen)
+CHOICE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "kernaussage": {"type": "string"},
+        "frage": {"type": "string"},
+        "richtig": {"type": "string"},
+        "falsch": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
+    },
+    "required": ["kernaussage", "frage", "richtig", "falsch"],
+}
+CHOICE_PROMPT = """Du fragst eine Psychologie-Studentin mit einer Multiple-Choice-Frage zu einem Abschnitt ihrer Unterlagen ab.
+
+So gehst du vor:
+1. „kernaussage“: zuerst die wichtigste Aussage des Abschnitts in einem Satz, also das, was man für die Klausur lernt:
+   ein Begriff, eine Theorie, ein zentraler Befund oder Zusammenhang. Keine Details der Methode (Anzahl von
+   Durchgängen, Paaren, Gruppen, Stichprobengröße).
+2. „frage“: eine kurze Prüfungsfrage genau zu dieser Kernaussage, verständlich ohne den Text wie in einer Klausur
+   (nicht „in diesem Abschnitt“, „im Text“ oder „laut Autor“).
+3. „richtig“: die richtige Antwort auf genau diese Frage, höchstens 12 Wörter. Fragt die Frage nach einem Begriff,
+   ist die Antwort ein Begriff; fragt sie nach einer Person, eine Person.
+4. „falsch“: genau drei falsche Antworten derselben Art und Länge, die plausibel klingen (verwandte Begriffe,
+   vertauschte Befunde, andere Zahlen), laut Abschnitt aber eindeutig falsch sind, auch bei genauem Lesen.
+   Keine Grenzfälle, keine Begründungen.
+
+Immer: alles auf Deutsch, auch wenn der Abschnitt englisch ist, mit den üblichen deutschen Fachbegriffen der
+Psychologie (z. B. „attachment“ = „Bindung“, „dismissing“ = „distanziert“, „sensorimotor“ = „sensomotorisch“).
+Enthält der Abschnitt nichts Lernbares (Literaturverzeichnis, Inhaltsverzeichnis, nur Methodendetails, Formalien),
+lass „frage“ leer."""
 GRADE_SCHEMA = {
     "type": "object",
     "properties": {"bewertung": {"type": "string", "enum": list(VERDICTS)}, "rueckmeldung": {"type": "string"}},
@@ -52,6 +83,7 @@ Regeln:
 
 class QuestionIn(BaseModel):
     folder_id: int | None = None  # Modul oder Ordner; None = alle Module
+    choice: bool = False  # Multiple Choice statt freier Antwort
 
 
 class GradeIn(BaseModel):
@@ -76,13 +108,27 @@ def question(body: QuestionIn, request: Request, s: Store = Depends(store)):
         if not chunks:
             continue
         chunk = random.choice(chunks)
-        messages = [{"role": "system", "content": QUESTION_PROMPT}, {"role": "user", "content": jobs.sections(file["name"], [chunk])}]
-        reply = provider.complete_json(model, messages, QUESTION_SCHEMA)
-        asked, expected = str(reply.get("frage", "")).strip(), str(reply.get("antwort", "")).strip()
-        if asked and expected:
+        prompt, schema = (CHOICE_PROMPT, CHOICE_SCHEMA) if body.choice else (QUESTION_PROMPT, QUESTION_SCHEMA)
+        messages = [{"role": "system", "content": prompt}, {"role": "user", "content": jobs.sections(file["name"], [chunk])}]
+        reply = provider.complete_json(model, messages, schema)
+        asked, expected = str(reply.get("frage", "")).strip(), str(reply.get("richtig" if body.choice else "antwort", "")).strip()
+        options = _options(expected, reply.get("falsch")) if body.choice else None
+        if asked and expected and (options or not body.choice):
             source = {"file_id": file["id"], "file": file["name"], "page": chunk["page"], "label": label(file["name"], chunk["page"], chunk["heading"])}
-            return {"question": asked, "expected": expected, "source": source}
+            found = {"question": asked, "expected": expected, "source": source}
+            if options:
+                found |= {"options": options, "correct": options.index(expected), "explanation": str(reply.get("kernaussage", "")).strip()}
+            return found
     raise UserError("Félix hat gerade keinen Abschnitt mit Lernstoff erwischt. Bitte noch einmal versuchen.")
+
+
+def _options(right: str, wrong) -> list[str] | None:
+    """Richtige und drei falsche Antworten gemischt; None, wenn das Modell zu wenige oder doppelte geliefert hat."""
+    options = [right, *(str(w).strip() for w in (wrong if isinstance(wrong, list) else [])[:3])]
+    if len(options) != 4 or "" in options or len({o.casefold() for o in options}) != 4:
+        return None
+    random.shuffle(options)  # Modelle schreiben die richtige gern an dieselbe Stelle
+    return options
 
 
 @router.post("/quiz/grade")

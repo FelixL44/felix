@@ -31,6 +31,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [view, setView] = useState<View>('files')
   const [learnTab, setLearnTab] = useState<LearnTab>('cards')
+  const [quizChoice, setQuizChoice] = useState(true) // Multiple Choice: auf älteren Laptops eine Minute schneller je Frage
   const [query, setQuery] = useState('')
   const [onboarding, setOnboarding] = useState<Stage | null>(null)
   const [moduleId, setModuleId] = useState<number | null>(null) // im Chat: null = alle Module
@@ -300,7 +301,16 @@ export default function App() {
                 ))}
               </nav>
               {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={openCardSource} />}
-              {learnTab === 'quiz' && <Quiz key={moduleId ?? 'alle'} name={name} moduleId={moduleId} openSource={openCardSource} />}
+              {learnTab === 'quiz' && (
+                <Quiz
+                  key={`${moduleId ?? 'alle'}-${quizChoice}`}
+                  name={name}
+                  moduleId={moduleId}
+                  choice={quizChoice}
+                  setChoice={setQuizChoice}
+                  openSource={openCardSource}
+                />
+              )}
               {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={openCardSource} />}
             </>
           )}

@@ -75,6 +75,10 @@ def clean_name(name: str, fix: bool = False) -> str:
     return name
 
 
+def _same_content(a: Path, b: Path) -> bool:
+    return a.is_file() and a.stat().st_size == b.stat().st_size and file_sha256(a) == file_sha256(b)
+
+
 def _move(src: Path, dst: Path) -> None:
     # samefile erlaubt reine Groß/Klein-Umbenennung auf macOS/Windows; os.rename würde sonst überschreiben
     if dst.exists() and not os.path.samefile(src, dst):
@@ -216,7 +220,8 @@ class Store:
 
         folder_id=None: der oberste Ordner in rel_path wird zum Modul (ohne Standardordner,
         die mitgebrachte Struktur hat Vorrang). Gibt None zurück, wenn die Datei bewusst
-        übersprungen wird (.DS_Store, `..` usw.).
+        übersprungen wird (.DS_Store, `..` usw.), und die vorhandene ID, wenn genau diese
+        Datei dort schon liegt.
         """
         parts = [p for p in rel_path.replace("\\", "/").split("/") if p]
         if not parts or any(is_ignored(p) for p in parts):
@@ -234,15 +239,19 @@ class Store:
             folder_id = row["id"] if row else self.create_folder(folder_id, d, defaults=False)
         assert folder_id is not None
         directory = self.folder_path(folder_id)
-        name = self._free_name(folder_id, directory, name)
-        target, part = directory / name, directory / f".{name}.part"
+        part = directory / f".{name}.part"
         try:
             with open(part, "wb") as out:
                 shutil.copyfileobj(data, out)
+            # Ganzer Ordner noch einmal hineingezogen: Unverändertes nicht als „Name (2)“ doppelt ablegen und einlesen
+            same = self.conn.execute("SELECT id, name FROM files WHERE folder_id = ? AND name = ?", (folder_id, name)).fetchone()
+            if same and _same_content(directory / same["name"], part):
+                return same["id"]
+            name = self._free_name(folder_id, directory, name)
             stat = part.stat()
             with self.conn:
                 file_id = self._insert_file(folder_id, name, stat)
-                os.replace(part, target)
+                os.replace(part, directory / name)
         finally:
             part.unlink(missing_ok=True)
         return file_id
@@ -295,7 +304,9 @@ class Store:
     def reconcile(self) -> None:
         """Übernimmt Änderungen, die außerhalb der App gemacht wurden (z. B. im Finder).
 
-        Unveränderte Ordner und Dateien behalten ihre ID, damit der Index gültig bleibt.
+        Unveränderte Ordner und Dateien behalten ihre ID, damit der Index gültig bleibt. Im Finder umbenannte
+        Ordner und verschobene oder umbenannte Dateien auch: Am Modul hängen Karteikarten, Glossar und Chats,
+        an der Datei ihre Abschnitte im Index und die Quellen der Karten.
         """
         self.root.mkdir(parents=True, exist_ok=True)
         rows = {r["id"]: r for r in self.conn.execute("SELECT id, parent_id, name FROM folders")}
@@ -304,7 +315,7 @@ class Store:
             r = rows[folder_id]
             return (path_of(r["parent_id"]) if r["parent_id"] else ()) + (r["name"],)
 
-        db_folders = {path_of(i): i for i in rows}
+        paths = {i: path_of(i) for i in rows}
         disk_folders: set[tuple[str, ...]] = set()
         disk_files: dict[tuple[tuple[str, ...], str], Path] = {}
         for dirpath, dirnames, filenames in os.walk(self.root):
@@ -318,6 +329,12 @@ class Store:
                     disk_files[(rel, unicodedata.normalize("NFC", f))] = Path(dirpath) / f
 
         with self.conn:
+            old_files = {paths[r["folder_id"]] + (r["name"],) for r in self.conn.execute("SELECT folder_id, name FROM files")}
+            _follow_renames(paths, disk_folders, old_files, {folder + (name,) for folder, name in disk_files})
+            for folder_id, path in paths.items():
+                if path[-1] != rows[folder_id]["name"]:
+                    self.conn.execute("UPDATE folders SET name = ? WHERE id = ?", (path[-1], folder_id))
+            db_folders = {p: i for i, p in paths.items()}
             for path, folder_id in db_folders.items():
                 if path not in disk_folders:
                     self.conn.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
@@ -325,14 +342,22 @@ class Store:
                 db_folders[path] = self._insert_folder(db_folders.get(path[:-1]), path[-1])
 
             folder_paths = {i: p for p, i in db_folders.items() if p in disk_folders}
-            seen = set()
-            for r in self.conn.execute("SELECT id, folder_id, name, size, mtime, sha256 FROM files").fetchall():
-                key = (folder_paths[r["folder_id"]], r["name"])
-                path = disk_files.get(key)
+            files = self.conn.execute("SELECT id, folder_id, name, size, mtime, sha256 FROM files").fetchall()
+            known = {(folder_paths[r["folder_id"]], r["name"]) for r in files}
+            new = {key: path for key, path in disk_files.items() if key not in known}  # dazugekommen oder verschoben
+            # shortcut: Dateien aus einem im Finder gelöschten Ordner sind hier schon per Kaskade weg und kommen als neue
+            # zurück (Karten verlieren die Quelle); reicht, solange Ordner meist umbenannt statt aufgelöst werden
+            moved = []
+            for r in files:
+                path = disk_files.get((folder_paths[r["folder_id"]], r["name"]))
                 if path is None:
-                    self.conn.execute("DELETE FROM files WHERE id = ?", (r["id"],))
+                    key = next((k for k, p in new.items() if _moved_here(p, k[1], r)), None)
+                    if key is None:
+                        self.conn.execute("DELETE FROM files WHERE id = ?", (r["id"],))
+                    else:
+                        moved.append((db_folders[key[0]], key[1], r["id"]))
+                        del new[key]
                     continue
-                seen.add(key)
                 stat = path.stat()
                 if (stat.st_size, stat.st_mtime) != (r["size"], r["mtime"]):
                     self.conn.execute(
@@ -343,6 +368,48 @@ class Store:
                         self.conn.execute(
                             "UPDATE files SET status = ?, error = NULL WHERE id = ?", (status_for(r["name"]), r["id"])
                         )
-            for (folder, name), path in disk_files.items():
-                if (folder, name) not in seen:
-                    self._insert_file(db_folders[folder], name, path.stat())
+            # erst nach dem Löschen: der neue Name kann gerade frei geworden sein (z. B. nur Groß/Klein geändert)
+            self.conn.executemany("UPDATE files SET folder_id = ?, name = ? WHERE id = ?", moved)
+            for (folder, name), path in new.items():
+                self._insert_file(db_folders[folder], name, path.stat())
+
+
+def _names_below(folder: tuple[str, ...], files: set[tuple[str, ...]]) -> set[str]:
+    """Dateinamen unterhalb von folder; ohne Pfad, weil auch Unterordner umbenannt sein können."""
+    return {p[-1].casefold() for p in files if p[: len(folder)] == folder}
+
+
+def _follow_renames(paths: dict[int, tuple[str, ...]], disk_folders: set, old_files: set, new_files: set) -> None:
+    """Erkennt im Finder umbenannte Ordner und trägt den neuen Pfad in paths ein (statt löschen und neu anlegen).
+
+    Umbenannt = fehlt auf der Platte, und am selben Platz ist ein neuer Ordner mit mindestens einer gleichen
+    Datei aufgetaucht (oder beide sind ohne Dateien, z. B. ein Modul nur mit eigenen Karteikarten).
+    """
+    original = dict(paths)
+    for folder_id in sorted(paths, key=lambda i: len(paths[i])):  # außen zuerst, dann stimmen die Pfade darin schon
+        now = paths[folder_id]
+        if now in disk_folders:
+            continue
+        inside = _names_below(original[folder_id], old_files)
+        # Kein Name, den ein anderer Ordner daneben schon trägt (Groß/Klein egal): verletzte die Eindeutigkeit
+        siblings = {p[-1].casefold() for i, p in paths.items() if i != folder_id and p[:-1] == now[:-1]}
+        scores = {}
+        for candidate in disk_folders - set(paths.values()):
+            if candidate[:-1] == now[:-1] and candidate[-1].casefold() not in siblings:
+                found = _names_below(candidate, new_files)
+                scores[candidate] = len(inside & found) if inside or found else 1
+        best = max(scores, key=scores.__getitem__, default=None)
+        if best and scores[best]:
+            for i, p in paths.items():
+                if p[: len(now)] == now:
+                    paths[i] = best + p[len(now) :]
+
+
+def _moved_here(path: Path, name: str, row: sqlite3.Row) -> bool:
+    """Ist die Datei an path die verschwundene Datei row? Verschieben und Umbenennen erhalten Größe und Datum."""
+    stat = path.stat()
+    return (
+        Path(name).suffix.lower() == Path(row["name"]).suffix.lower()  # andere Endung: anders lesen, also neu
+        and (stat.st_size, stat.st_mtime) == (row["size"], row["mtime"])
+        and (row["sha256"] is None or file_sha256(path) == row["sha256"])
+    )

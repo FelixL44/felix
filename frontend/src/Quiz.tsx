@@ -3,7 +3,7 @@ import { send, type CardSource, type Grade, type QuizQuestion } from './api'
 import { CardEditor } from './Cards'
 import { button } from './Files'
 
-type Props = { name: string; moduleId: number | null; openSource: (s: CardSource) => void }
+type Props = { name: string; moduleId: number | null; choice: boolean; setChoice: (on: boolean) => void; openSource: (s: CardSource) => void }
 type Result = Grade | 'unknown' // unknown = „Weiß ich nicht“
 
 const VERDICT = {
@@ -11,10 +11,22 @@ const VERDICT = {
   teilweise: { text: 'Teilweise richtig', style: 'border-amber-300 bg-amber-50 text-amber-900' },
   falsch: { text: 'Leider nicht richtig', style: 'border-red-200 bg-red-50 text-red-800' },
 }
+const MODES: [boolean, string][] = [
+  [true, 'Multiple Choice'],
+  [false, 'Freie Antwort'],
+]
+// Antwortkarten bei Multiple Choice: vor der Wahl, die richtige, die falsch gewählte, die übrigen
+const OPTION = {
+  open: 'border-gray-200 bg-white hover:border-blue-400 hover:bg-blue-50',
+  right: 'border-green-600 bg-green-50 text-green-800',
+  wrong: 'border-red-300 bg-red-50 text-red-800',
+  other: 'border-gray-200 bg-white text-gray-500',
+}
 
-export function Quiz({ name, moduleId, openSource }: Props) {
+export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
   const [question, setQuestion] = useState<QuizQuestion | null>(null)
   const [answer, setAnswer] = useState('')
+  const [picked, setPicked] = useState<number | null>(null) // gewählte Antwort bei Multiple Choice
   const [result, setResult] = useState<Result | null>(null)
   const [grading, setGrading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -23,7 +35,7 @@ export function Quiz({ name, moduleId, openSource }: Props) {
   // Die nächste Frage entsteht schon, während sie antwortet; auf älteren Laptops dauert eine Frage bis zu einer Minute
   const next = useRef<Promise<QuizQuestion> | null>(null)
 
-  const fetchQuestion = () => send<QuizQuestion>('POST', '/quiz/question', { folder_id: moduleId })
+  const fetchQuestion = () => send<QuizQuestion>('POST', '/quiz/question', { folder_id: moduleId, choice })
   function prefetch() {
     const p = fetchQuestion()
     p.catch(() => {}) // Fehler zeigt erst showNext, falls sie die Frage wirklich braucht
@@ -33,6 +45,7 @@ export function Quiz({ name, moduleId, openSource }: Props) {
   async function showNext() {
     setQuestion(null)
     setAnswer('')
+    setPicked(null)
     setResult(null)
     setError(null)
     const pending = next.current ?? fetchQuestion()
@@ -47,7 +60,19 @@ export function Quiz({ name, moduleId, openSource }: Props) {
 
   useEffect(() => {
     showNext()
-  }, []) // Modulwechsel baut die Komponente neu (key)
+  }, []) // Wechsel von Modul oder Art baut die Komponente neu (key)
+
+  function count(verdict: Grade['verdict']) {
+    setStats((s) => ({ ...s, [verdict]: s[verdict] + 1 }))
+  }
+
+  // Multiple Choice: sofort bewertet, ohne das Modell noch einmal zu fragen
+  function pick(i: number) {
+    const verdict = i === question?.correct ? 'richtig' : 'falsch'
+    setPicked(i)
+    setResult({ verdict, feedback: '' })
+    count(verdict)
+  }
 
   async function grade() {
     if (!question || !answer.trim()) return
@@ -56,7 +81,7 @@ export function Quiz({ name, moduleId, openSource }: Props) {
     try {
       const graded = await send<Grade>('POST', '/quiz/grade', { question: question.question, expected: question.expected, answer })
       setResult(graded)
-      setStats((s) => ({ ...s, [graded.verdict]: s[graded.verdict] + 1 }))
+      count(graded.verdict)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -65,10 +90,11 @@ export function Quiz({ name, moduleId, openSource }: Props) {
 
   function dontKnow() {
     setResult('unknown')
-    setStats((s) => ({ ...s, falsch: s.falsch + 1 }))
+    count('falsch')
   }
 
   const answered = stats.richtig + stats.teilweise + stats.falsch
+  const options = question?.options
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -76,14 +102,28 @@ export function Quiz({ name, moduleId, openSource }: Props) {
         <h2 className="mr-auto text-2xl font-semibold">Frag mich ab</h2>
         {answered > 0 && (
           <p className="text-sm text-gray-600">
-            {stats.richtig} richtig · {stats.teilweise} teilweise · {stats.falsch} falsch
+            {stats.richtig} richtig{stats.teilweise ? ` · ${stats.teilweise} teilweise` : ''} · {stats.falsch} falsch
           </p>
         )}
       </header>
-      <p className="mb-6 text-gray-600">
-        Félix stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
-        Antwort stimmt.
-      </p>
+      <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <p className="mr-auto text-gray-600">
+          Félix stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
+          Antwort stimmt.
+        </p>
+        <div role="group" aria-label="Art der Fragen" className="flex gap-1 rounded-lg bg-gray-200 p-1 text-sm">
+          {MODES.map(([on, label]) => (
+            <button
+              key={label}
+              onClick={() => setChoice(on)}
+              aria-pressed={on === choice}
+              className={`rounded-md px-3 py-1 ${on === choice ? 'bg-white font-medium shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {error && (
         <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-800">
@@ -103,7 +143,35 @@ export function Quiz({ name, moduleId, openSource }: Props) {
       {question && (
         <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
           <p className="text-xl font-medium whitespace-pre-wrap">{question.question}</p>
-          {!result ? (
+          {options && (
+            <ul className="mt-6 space-y-2">
+              {options.map((option, i) => {
+                const state = !result ? 'open' : i === question.correct ? 'right' : i === picked ? 'wrong' : 'other'
+                return (
+                  <li key={i}>
+                    <button
+                      disabled={!!result}
+                      autoFocus={i === 0}
+                      onClick={() => pick(i)}
+                      className={`flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors focus:outline-2 focus:outline-blue-500 ${OPTION[state]}`}
+                    >
+                      <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current text-sm font-semibold">
+                        {state === 'right' ? '✓' : state === 'wrong' ? '✕' : 'ABCD'[i]}
+                      </span>
+                      <span>{option}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {!result && options ? (
+            <div className="mt-4 flex justify-end">
+              <button type="button" className={button} onClick={dontKnow}>
+                Weiß ich nicht
+              </button>
+            </div>
+          ) : !result ? (
             <form
               className="mt-6 space-y-3"
               onSubmit={(e) => {
@@ -163,7 +231,8 @@ export function Quiz({ name, moduleId, openSource }: Props) {
               )}
               <div>
                 <p className="text-sm font-medium text-gray-500">Laut deinen Unterlagen</p>
-                <p className="text-lg whitespace-pre-wrap">{question.expected}</p>
+                {/* Multiple Choice: die richtige Antwort ist schon markiert, hier steht die Kernaussage dazu */}
+                <p className="text-lg whitespace-pre-wrap">{(options && question.explanation) || question.expected}</p>
                 <button className="mt-2 text-sm text-blue-700 hover:underline" onClick={() => openSource(question.source)}>
                   Quelle: {question.source.label}
                 </button>
@@ -184,7 +253,7 @@ export function Quiz({ name, moduleId, openSource }: Props) {
       {saveCard && question && (
         <CardEditor
           title="Als Karteikarte speichern"
-          initial={{ front: question.question, back: question.expected }}
+          initial={{ front: question.question, back: [question.expected, question.explanation].filter(Boolean).join('\n\n') }}
           onClose={() => setSaveCard(false)}
           onSave={(c) => send('POST', '/cards', { ...c, file_id: question.source.file_id, page: question.source.page }).then(() => {})}
         />

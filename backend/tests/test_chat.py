@@ -165,12 +165,15 @@ def test_without_chat_model_setting_explains_what_to_do(client, llm):
     assert r.status_code == 400 and "Chat-Modell" in r.json()["detail"]
 
 
-def test_model_unreachable_gives_message_and_saves_nothing(c, llm):
+def test_model_unreachable_still_shows_sources_and_saves_nothing(c, llm):
+    """Die Stellen kommen vor dem Modell (sie kann lesen, während es rechnet); scheitert es, bleibt der Chat leer."""
     llm.fail_before = ProviderError("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.")
     chat_id = new_chat(c)["id"]
-    r = c.post(f"/api/chats/{chat_id}/messages", json={"content": "Objektpermanenz?"})
-    assert r.status_code == 503 and "Ollama" in r.json()["detail"]
-    assert c.get(f"/api/chats/{chat_id}").json()["messages"] == []
+    events = ask(c, chat_id, "Objektpermanenz?")
+    assert [e["type"] for e in events] == ["sources", "error"]
+    assert events[0]["sources"] and "Ollama" in events[1]["detail"]
+    saved = c.get(f"/api/chats/{chat_id}").json()
+    assert (saved["messages"], saved["title"]) == ([], "Neuer Chat")
 
 
 def test_error_during_answer_keeps_the_partial_answer(c, llm):
