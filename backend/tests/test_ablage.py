@@ -152,6 +152,29 @@ def test_rescan_picks_up_changes_made_outside_the_app(client, data_dir):
     assert {f["name"] for f in t["files"]} == {"bleibt.txt", "neu.txt"}
 
 
+def test_rescan_keeps_folders_renamed_in_finder(client, data_dir):
+    """Am Modul hängen Karten, Glossar und Chats: Umbenennen im Finder darf es nicht löschen und neu anlegen."""
+    mid = new_module(client, "Entwicklung")
+    paper = child(client, mid, "Paper")
+    upload(client, paper, ("piaget.txt", b"Objektpermanenz"))
+    empty = new_module(client, "Methoden")  # ohne Dateien, nur mit eigenen Karten
+    for module in (mid, empty):
+        assert client.post("/api/cards", json={"front": "F", "back": "B", "module_id": module}).status_code == 200
+    client.post("/api/glossary", json={"term": "Assimilation", "definition": "D", "module_id": mid})
+    client.post("/api/chats", json={"folder_id": paper})
+    base = data_dir / "Module"
+    os.rename(base / "Entwicklung", base / "Entwicklungspsychologie")
+    os.rename(base / "Entwicklungspsychologie/Paper", base / "Entwicklungspsychologie/paper")  # nur Groß/Klein
+    os.rename(base / "Methoden", base / "Methodenlehre")
+
+    assert client.post("/api/rescan").status_code == 200
+    assert (child(client, None, "Entwicklungspsychologie"), child(client, mid, "paper")) == (mid, paper)
+    assert child(client, None, "Methodenlehre") == empty
+    assert len(client.get("/api/cards").json()) == 2
+    assert len(client.get("/api/glossary").json()) == 1
+    assert client.get("/api/chats").json()[0]["folder_id"] == paper
+
+
 def test_blocks_foreign_hosts_and_requests_without_app_header(client):
     assert client.post("/api/folders", json={"name": "X"}, headers={"X-Studirag": ""}).status_code == 403
     assert client.get("/api/tree", headers={"host": "evil.example"}).status_code == 400

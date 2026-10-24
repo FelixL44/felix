@@ -72,6 +72,17 @@ def test_moving_and_renaming_keep_the_index(client, parsed):
     assert drain(client) == 0 and len(parsed) == 1
 
 
+def test_files_moved_in_finder_keep_their_index(client, parsed, data_dir):
+    _, (a,) = module_with_files(client, "a.txt")
+    drain(client)
+    base = data_dir / "Module/Statistik II"
+    os.rename(base / "a.txt", base / "Paper/Neu.txt")
+    client.post("/api/rescan")
+    f = files(client)["Neu.txt"]
+    assert (f["id"], f["status"]) == (a, "done")
+    assert drain(client) == 0 and len(parsed) == 1 and client.app.state.index.count(a) == 2
+
+
 def test_changing_extension_changes_status(client, parsed):
     _, (a,) = module_with_files(client, "notiz")  # ohne Endung
     assert files(client)["notiz"]["status"] == "unsupported"
