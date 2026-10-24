@@ -5,7 +5,7 @@ import json
 import pytest
 
 from conftest import folder, upload
-from studirag import chat, search
+from studirag import chat, providers, search
 from studirag.providers import ProviderError
 
 pytestmark = pytest.mark.usefixtures("paragraphs_as_pages")
@@ -184,6 +184,40 @@ def test_error_during_answer_keeps_the_partial_answer(c, llm):
     assert "Arbeitsspeicher" in events[-1]["detail"]
     answer = c.get(f"/api/chats/{chat_id}").json()["messages"][1]["content"]
     assert answer.startswith("Objektpermanenz entsteht") and "(Antwort abgebrochen" in answer
+
+
+def test_warmup_loads_the_model_of_the_area_in_the_background(c, monkeypatch):
+    class Now:  # führt den Hintergrund-Thread sofort aus
+        def __init__(self, target, args, daemon):
+            self.run = lambda: target(*args)
+
+        def start(self):
+            self.run()
+
+    loaded = []
+    monkeypatch.setattr(chat, "Thread", Now)
+    monkeypatch.setattr(chat, "warm_up", lambda settings, model: loaded.append(model))
+    c.put("/api/settings", json={"cards_model": "qwen2.5:3b"})
+    c.patch(f"/api/folders/{folder(c, 'Sozialpsychologie')}", json={"chat_model": "llama3.2:3b"})
+
+    for body in ({}, {"folder_id": folder(c, "Notizen")}, {"learn": True}):
+        assert c.post("/api/warmup", json=body).status_code == 200
+    assert loaded == ["qwen2.5:7b", "llama3.2:3b", "qwen2.5:3b"]
+
+
+def test_warm_up_asks_ollama_with_the_same_context_length(monkeypatch):
+    """Andere Kontextlänge als die echte Anfrage = Ollama lädt das Modell noch einmal (gemessen)."""
+    sent = []
+    monkeypatch.setattr(providers.httpx, "post", lambda url, json, timeout: sent.append((url, json)))
+    settings = {"ollama_url": "http://127.0.0.1:11434/", "embed_model": "bge-m3", "provider": "ollama", "num_ctx": 8192}
+    providers.warm_up(settings, "qwen2.5:7b")
+    assert sent == [
+        ("http://127.0.0.1:11434/api/chat", {"model": "qwen2.5:7b", "messages": [], "keep_alive": "30m", "options": {"num_ctx": 8192}}),
+        ("http://127.0.0.1:11434/api/embed", {"model": "bge-m3", "input": "x", "keep_alive": "30m"}),
+    ]
+    sent.clear()
+    providers.warm_up({**settings, "provider": "openai"}, "gpt")  # externer Chat-Server: nur das lokale Suchmodell
+    assert [url for url, _ in sent] == ["http://127.0.0.1:11434/api/embed"]
 
 
 def test_chats_can_be_listed_renamed_rescoped_and_deleted(c):
