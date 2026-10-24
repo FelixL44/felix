@@ -37,7 +37,14 @@ export type Card = {
 }
 export type SearchHit = CardSource & { module: string; folder: string; heading: string; text: string; score: number }
 export type Term = { id: number; module_id: number; term: string; definition: string; source: CardSource | null }
-export type QuizQuestion = { question: string; expected: string; source: CardSource }
+export type QuizQuestion = {
+  question: string
+  expected: string
+  source: CardSource
+  options?: string[] // nur bei Multiple Choice, schon gemischt
+  correct?: number
+  explanation?: string
+}
 export type Grade = { verdict: 'richtig' | 'teilweise' | 'falsch'; feedback: string }
 export type SetupStatus = {
   ollama: boolean

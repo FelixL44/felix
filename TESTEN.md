@@ -29,7 +29,8 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 ## 4. Suchen und Lernen
 - [ ] Suchfeld oben links: Findet es die richtigen Stellen?
 - [ ] **Lernen → Karteikarten**: „Aus Datei erstellen“, Vorschläge prüfen und übernehmen, eine Runde lernen.
-- [ ] **Lernen → Frag mich ab**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
+- [ ] **Lernen → Frag mich ab**, **Multiple Choice**: fünf Fragen. Sind sie sinnvoll, und ist genau eine Antwort richtig?
+- [ ] **Frag mich ab**, **Freie Antwort**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
 - [ ] **Lernen → Glossar**: „Aus Datei sammeln“. Sind die Begriffe und Erklärungen brauchbar?
 
 ## 5. Rest

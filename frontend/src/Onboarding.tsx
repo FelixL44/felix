@@ -245,7 +245,8 @@ const STEPS: Step[] = [
     tab: 'cards',
     target: 'tab-quiz',
     mood: 'wink',
-    text: () => 'Bei „Frag mich ab“ stelle ich dir Fragen zu deinen Unterlagen. Du antwortest in eigenen Worten, und ich sage dir, ob es stimmt.',
+    text: () =>
+      'Bei „Frag mich ab“ stelle ich dir Fragen zu deinen Unterlagen. Du wählst eine von vier Antworten oder antwortest in eigenen Worten, und ich sage dir, ob es stimmt.',
   },
   {
     view: 'learn',

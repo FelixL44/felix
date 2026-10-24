@@ -68,9 +68,10 @@ Links ein Modul wählen. Oben wählst du zwischen **Karteikarten**, **Frag mich 
 Zum Lernen Karte anklicken (oder Leertaste), dann **Kann ich gut**, **Kann ich weniger gut** oder **Verwerfen** (löscht die
 Karte). Was du weniger gut kannst, kommt in jeder Runde zuerst dran.
 
-*Frag mich ab:* Félix stellt dir eine Frage zu einer zufälligen Stelle aus deinen Unterlagen. Du antwortest in eigenen Worten,
-Félix sagt **Richtig**, **Teilweise richtig** oder **Leider nicht richtig** und zeigt, was in deinen Unterlagen steht, mit Quelle.
-Die nächste Frage bereitet Félix schon vor, während du antwortest.
+*Frag mich ab:* Félix stellt dir eine Frage zu einer zufälligen Stelle aus deinen Unterlagen. Bei **Multiple Choice** wählst du
+eine von vier Antworten und siehst sofort, ob sie stimmt. Bei **Freie Antwort** antwortest du in eigenen Worten, Félix sagt
+**Richtig**, **Teilweise richtig** oder **Leider nicht richtig** (dauert auf älteren Laptops etwas). In beiden Fällen zeigt Félix,
+was in deinen Unterlagen steht, mit Quelle. Die nächste Frage bereitet Félix schon vor, während du antwortest.
 
 *Glossar:* Fachbegriffe mit kurzer Erklärung und Quelle, alphabetisch. **Aus Datei sammeln** lässt Félix die Begriffe einer
 Datei heraussuchen, **Neuer Begriff** legt selbst einen an. Über das Suchfeld findest du einen Begriff schnell wieder.
