@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, send, type Card, type Job, type CardSource, type Tree } from './api'
+import { api, folderPaths, send, type Card, type Job, type CardSource, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { Felix } from './Onboarding'
@@ -29,12 +29,12 @@ export function Cards({ tree, name, moduleId, openSource }: Props) {
   const moduleName = tree.folders.find((f) => f.id === moduleId)?.name
 
   async function generate() {
-    const files = indexedFiles(tree, moduleId)
-    if (!files.length) return setError('In diesem Modul gibt es noch keine eingelesenen Dateien.')
+    const options = fileOptions(tree, moduleId)
+    if (!options.length) return setError('Hier gibt es noch keine eingelesenen Dateien.')
     const file = await ask({
       title: 'Karteikarten aus einer Datei erstellen',
       message: 'Félix schlägt Karten vor, du prüfst sie danach unter „Vorschläge“. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
-      options: files.map((f) => ({ value: String(f.id), label: f.name })),
+      options,
       confirm: 'Weiter',
     })
     if (!file) return
@@ -74,14 +74,14 @@ export function Cards({ tree, name, moduleId, openSource }: Props) {
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-2xl font-semibold">Karteikarten{moduleName ? ` – ${moduleName}` : ''}</h2>
-        <button className={button} disabled={moduleId === null} onClick={() => setEditing('new')}>
+        <button className={button} disabled={moduleId === null} title={moduleId === null ? 'Erst links ein Modul wählen' : undefined} onClick={() => setEditing('new')}>
           Neue Karte
         </button>
-        <button className={button} disabled={moduleId === null} onClick={generate}>
+        <button className={button} onClick={generate}>
           Aus Datei erstellen
         </button>
       </header>
-      {moduleId === null && <p className="mb-4 text-sm text-gray-600">Zum Anlegen von Karten links ein Modul wählen. Lernen geht auch über alle Module.</p>}
+      {moduleId === null && <p className="mb-4 text-sm text-gray-600">Für eine neue Karte links ein Modul wählen. Lernen und „Aus Datei erstellen“ gehen auch über alle Module.</p>}
 
       <nav aria-label="Karteikarten" className="mb-6 flex gap-1 border-b border-gray-200">
         {tabs.map(([m, label]) => (
@@ -200,15 +200,22 @@ export function useJobs(kind: Job['kind'], moduleId: number | null, onDone: () =
   return jobs
 }
 
-/** Eingelesene Dateien eines Moduls samt Unterordnern (Auswahl für „Aus Datei …“). */
-export function indexedFiles(tree: Tree, moduleId: number | null) {
+/** Auswahl für „Aus Datei …“: eingelesene Dateien des Moduls samt Unterordnern, bei „Alle Module“ alle (Modul in Klammern). */
+export function fileOptions(tree: Tree, moduleId: number | null) {
   const inModule = new Set<number>()
   const walk = (id: number) => {
     inModule.add(id)
     tree.folders.filter((f) => f.parent_id === id).forEach((f) => walk(f.id))
   }
   if (moduleId !== null) walk(moduleId)
-  return tree.files.filter((f) => inModule.has(f.folder_id) && f.status === 'done')
+  const paths = folderPaths(tree.folders)
+  return tree.files
+    .filter((f) => f.status === 'done' && (moduleId === null || inModule.has(f.folder_id)))
+    .map((f) => {
+      const module = paths.get(f.folder_id)!.split(' / ')[0] // Namen enthalten kein „/“
+      return { value: String(f.id), label: moduleId === null ? `${f.name} (${module})` : f.name, module }
+    })
+    .sort((a, b) => a.module.localeCompare(b.module, 'de') || a.label.localeCompare(b.label, 'de'))
 }
 
 function Learn({ name, cards, reload, act, openSource }: { name: string; cards: Card[]; reload: () => Promise<void>; act: (a: () => Promise<unknown>) => Promise<void>; openSource: (s: CardSource) => void }) {
