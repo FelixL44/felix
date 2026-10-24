@@ -28,6 +28,7 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 
 ## 4. Suchen und Lernen
 - [ ] Suchfeld oben links: Findet es die richtigen Stellen?
+- [ ] Im Chat mit der Maus über **[1]**: erscheint ein Ausschnitt? Klick darauf: öffnet die Datei an der Stelle, und ist sie gelb markiert?
 - [ ] **Lernen → Karteikarten**: „Aus Datei erstellen“, Vorschläge prüfen und übernehmen, eine Runde lernen.
 - [ ] Beim Lernen nur mit der Tastatur: **Leertaste** dreht die Karte (schön animiert?), **1**/**2** bewertet. Am Ende Fanfare und Konfetti?
 - [ ] **Einstellungen → Töne**: jeden Ton einmal anhören. Welcher gefällt? Ist er zu laut oder zu leise? Auf „Aus“: bleibt es still?

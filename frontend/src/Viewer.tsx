@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, rawUrl } from './api'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, rawUrl, unescape } from './api'
 
 const IMAGE = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']
 const TEXT = ['txt', 'md', 'csv', 'json']
@@ -7,22 +7,41 @@ const OFFICE = ['docx', 'pptx', 'xlsx', 'doc', 'ppt', 'xls'] // Browser kann sie
 
 type Page = { page: number | null; text: string }
 
-/** Docling liefert Markdown: Überschriften fett statt „# …“, Escapes wie „\\_“ entfernen. */
-const readable = (text: string) =>
+/** Hebt die Fundstelle ab ihrem Anfang bis zum Zeilenende hervor; der Viewer scrollt zum Element mit data-mark. */
+function mark(text: string, quote?: string): ReactNode {
+  const at = quote ? text.indexOf(quote) : -1
+  if (!quote || at < 0) return text
+  const end = text.includes('\n', at) ? text.indexOf('\n', at) : text.length
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark data-mark className="rounded bg-amber-300/60 text-inherit">
+        {text.slice(at, end)}
+      </mark>
+      {text.slice(end)}
+    </>
+  )
+}
+
+/** Docling liefert Markdown: Überschriften fett statt „# …“, Escapes entfernen, Fundstelle markieren. */
+const readable = (text: string, quote?: string) =>
   text.split('\n').map((line, i) => {
-    const clean = line.replace(/\\([_*#[\]])/g, '$1')
+    const clean = unescape(line)
     const heading = clean.match(/^#+\s+(.*)/)
     return (
       <span key={i}>
-        {heading ? <strong>{heading[1]}</strong> : clean}
+        {heading ? <strong>{mark(heading[1], quote)}</strong> : mark(clean, quote)}
         {'\n'}
       </span>
     )
   })
 
-export function Viewer({ file, page, onClose }: { file: { id: number; name: string }; page?: number | null; onClose: () => void }) {
+type Props = { file: { id: number; name: string }; page?: number | null; quote?: string; onClose: () => void }
+
+export function Viewer({ file, page, quote, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const unit = ext.startsWith('ppt') ? 'Folie' : ext.startsWith('xls') ? 'Blatt' : 'Seite'
   const [text, setText] = useState<string | null>(null)
   const [pages, setPages] = useState<Page[] | string | null>(null) // string = Meldung, warum es keine Ansicht gibt
 
@@ -33,9 +52,12 @@ export function Viewer({ file, page, onClose }: { file: { id: number; name: stri
     if (TEXT.includes(ext)) fetch(rawUrl(file.id)).then((r) => r.text()).then(setText)
     if (OFFICE.includes(ext)) api<Page[]>(`/files/${file.id}/pages`).then(setPages).catch((e) => setPages(e.message))
   }, [file.id, ext])
+  // Zur markierten Fundstelle scrollen (zuerst auf der richtigen Seite), sonst an den Anfang der Seite
   useEffect(() => {
-    if (Array.isArray(pages) && page) document.getElementById(`seite-${page}`)?.scrollIntoView({ block: 'start' })
-  }, [pages, page])
+    const marked = document.querySelector(`#seite-${page} [data-mark]`) ?? document.querySelector('[data-mark]')
+    if (marked) marked.scrollIntoView({ block: 'center' })
+    else if (Array.isArray(pages) && page) document.getElementById(`seite-${page}`)?.scrollIntoView({ block: 'start' })
+  }, [pages, text, page])
 
   const download = (
     <a href={rawUrl(file.id, true)} className="text-blue-700 underline">
@@ -44,17 +66,17 @@ export function Viewer({ file, page, onClose }: { file: { id: number; name: stri
   )
   let body
   if (ext === 'pdf') {
-    // Eigener pdf.js-Viewer statt Browser-Viewer: springt auch in Safari zur richtigen Seite
-    const src = `/pdfjs/web/viewer.html?file=${encodeURIComponent(rawUrl(file.id))}#page=${page ?? 1}`
+    // Eigener pdf.js-Viewer statt Browser-Viewer: springt auch in Safari zur richtigen Seite und markiert die Fundstelle
+    const find = quote ? `&search=${encodeURIComponent(quote)}&phrase=true` : ''
+    const src = `/pdfjs/web/viewer.html?file=${encodeURIComponent(rawUrl(file.id))}#page=${page ?? 1}${find}`
     body = <iframe title={file.name} src={src} className="h-full w-full" />
   } else if (IMAGE.includes(ext)) {
     body = <img src={rawUrl(file.id)} alt={file.name} className="m-auto max-h-full max-w-full object-contain" />
   } else if (TEXT.includes(ext)) {
-    body = <pre className="h-full w-full overflow-auto whitespace-pre-wrap p-6 font-sans leading-relaxed">{text ?? 'Lädt …'}</pre>
+    body = <pre className="h-full w-full overflow-auto whitespace-pre-wrap p-6 font-sans leading-relaxed">{text === null ? 'Lädt …' : mark(text, quote)}</pre>
   } else if (ext === 'html' || ext === 'htm') {
     body = <iframe title={file.name} sandbox="" src={rawUrl(file.id)} className="h-full w-full bg-white" />
   } else if (OFFICE.includes(ext)) {
-    const unit = ext.startsWith('ppt') ? 'Folie' : ext.startsWith('xls') ? 'Blatt' : 'Seite'
     body =
       typeof pages === 'string' || pages === null ? (
         <p className="m-auto p-6 text-center text-gray-600">
@@ -76,7 +98,7 @@ export function Viewer({ file, page, onClose }: { file: { id: number; name: stri
                   {unit} {p.page}
                 </h3>
               )}
-              <pre className="whitespace-pre-wrap font-sans leading-relaxed">{readable(p.text)}</pre>
+              <pre className="whitespace-pre-wrap font-sans leading-relaxed">{readable(p.text, quote)}</pre>
             </section>
           ))}
         </div>
@@ -102,7 +124,12 @@ export function Viewer({ file, page, onClose }: { file: { id: number; name: stri
         <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-2">
           <h2 className="flex-1 truncate font-medium">
             {file.name}
-            {page ? <span className="text-gray-500"> · {ext.startsWith('ppt') ? 'Folie' : 'Seite'} {page}</span> : null}
+            {page ? (
+              <span className="text-gray-500">
+                {' '}
+                · {unit} {page}
+              </span>
+            ) : null}
           </h2>
           <a href={rawUrl(file.id, true)} className="rounded-md px-3 py-1.5 hover:bg-gray-100">
             Herunterladen

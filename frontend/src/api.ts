@@ -160,6 +160,21 @@ export function formatSize(bytes: number) {
   return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} MB`
 }
 
+export const unescape = (line: string) => line.replace(/\\([_*#[\]])/g, '$1') // Docling-Markdown: „\\_“ → „_“
+
+/** Ein Stück wörtlicher Text aus einer Fundstelle, das der Viewer markiert: die ersten 8 Wörter der längsten Zeile, meist
+ *  Fließtext statt Kopfzeile oder Bildunterschrift (ohne Tabellenzeilen und den Überlappungs-Anfang „…“ der vorigen Fundstelle).
+ *  Zusammengeklebte Wörter („imErwachsenenalter“, aus Literaturlisten) findet pdf.js nicht, solche Zeilen nur zur Not. */
+export function quoteOf(text: string) {
+  // Aufzählungszeichen und Nummern vorn weg, auch doppelte („9. 23 . Our …“: Docling setzt eine eigene Nummer davor)
+  const lines = text.split('\n').map((l) => unescape(l).replace(/^\s*(?:(?:[-*•]|\d+\s?[.)])\s+)+/, '').replaceAll('**', '').trim())
+  const glued = (l: string) => /[a-zäöüß][A-ZÄÖÜ]/.test(l)
+  const [best] = lines
+    .filter((l) => !l.startsWith('…') && !l.includes('|') && l.split(/\s+/).length >= 6)
+    .sort((a, b) => Number(glued(a)) - Number(glued(b)) || b.length - a.length)
+  return best?.split(/\s+/).slice(0, 8).join(' ')
+}
+
 /** „Modul / Ordner / Unterordner“ für jede Ordner-ID. */
 export function folderPaths(folders: Folder[]) {
   const byId = new Map(folders.map((f) => [f.id, f]))
