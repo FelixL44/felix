@@ -84,11 +84,13 @@ def test_folder_upload_without_target_becomes_module(client, data_dir):
     assert r.status_code == 400 and "Modul" in r.json()["detail"]
 
 
-def test_same_name_keeps_both(client, data_dir):
+def test_same_name_keeps_both_unless_it_is_the_same_file(client, data_dir):
     paper = child(client, new_module(client), "Paper")
-    upload(client, paper, ("a.pdf", b"1"))
+    first = upload(client, paper, ("a.pdf", b"1")).json()["ids"]
     upload(client, paper, ("A.pdf", b"2"))
+    assert upload(client, paper, ("a.pdf", b"1")).json()["ids"] == first  # ganzer Ordner noch einmal hineingezogen
     assert sorted(f["name"] for f in tree(client)["files"]) == ["A (2).pdf", "a.pdf"]
+    assert not list((data_dir / "Module").rglob("*.part"))
 
 
 def test_rename_and_move(client, data_dir):

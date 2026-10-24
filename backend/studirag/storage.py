@@ -75,6 +75,10 @@ def clean_name(name: str, fix: bool = False) -> str:
     return name
 
 
+def _same_content(a: Path, b: Path) -> bool:
+    return a.is_file() and a.stat().st_size == b.stat().st_size and file_sha256(a) == file_sha256(b)
+
+
 def _move(src: Path, dst: Path) -> None:
     # samefile erlaubt reine Groß/Klein-Umbenennung auf macOS/Windows; os.rename würde sonst überschreiben
     if dst.exists() and not os.path.samefile(src, dst):
@@ -216,7 +220,8 @@ class Store:
 
         folder_id=None: der oberste Ordner in rel_path wird zum Modul (ohne Standardordner,
         die mitgebrachte Struktur hat Vorrang). Gibt None zurück, wenn die Datei bewusst
-        übersprungen wird (.DS_Store, `..` usw.).
+        übersprungen wird (.DS_Store, `..` usw.), und die vorhandene ID, wenn genau diese
+        Datei dort schon liegt.
         """
         parts = [p for p in rel_path.replace("\\", "/").split("/") if p]
         if not parts or any(is_ignored(p) for p in parts):
@@ -234,15 +239,19 @@ class Store:
             folder_id = row["id"] if row else self.create_folder(folder_id, d, defaults=False)
         assert folder_id is not None
         directory = self.folder_path(folder_id)
-        name = self._free_name(folder_id, directory, name)
-        target, part = directory / name, directory / f".{name}.part"
+        part = directory / f".{name}.part"
         try:
             with open(part, "wb") as out:
                 shutil.copyfileobj(data, out)
+            # Ganzer Ordner noch einmal hineingezogen: Unverändertes nicht als „Name (2)“ doppelt ablegen und einlesen
+            same = self.conn.execute("SELECT id, name FROM files WHERE folder_id = ? AND name = ?", (folder_id, name)).fetchone()
+            if same and _same_content(directory / same["name"], part):
+                return same["id"]
+            name = self._free_name(folder_id, directory, name)
             stat = part.stat()
             with self.conn:
                 file_id = self._insert_file(folder_id, name, stat)
-                os.replace(part, target)
+                os.replace(part, directory / name)
         finally:
             part.unlink(missing_ok=True)
         return file_id
