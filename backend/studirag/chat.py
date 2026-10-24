@@ -5,7 +5,8 @@ jede Quelle bringt ihr fertiges Label „Datei, S. x“ mit, das die Oberfläche
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
@@ -156,46 +157,61 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         }
         for n, h in enumerate(hits, 1)
     ]
-    if sources:  # Verbindungs- und Modellfehler fallen hier auf, noch vor der ersten Zeile der Antwort
+    if sources:
         messages = build_messages(body.content, sources, history, fast=settings["fast_mode"])
-        tokens = get_provider(settings).chat_stream(model, messages)
+        start = partial(get_provider(settings).chat_stream, model, messages)
     else:
-        tokens = iter([f"{NOTHING_FOUND} In diesem Bereich gibt es noch keine durchsuchbaren Dateien."])
-
-    with s.conn:
-        s.conn.execute("INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat_id, body.content))
-        if chat["title"] == NEW_TITLE:
-            s.conn.execute("UPDATE chats SET title = ? WHERE id = ?", (body.content[:80], chat_id))
-    return StreamingResponse(_stream(request.app.state.db_path, chat_id, sources, tokens), media_type="application/x-ndjson")
+        start = partial(iter, [f"{NOTHING_FOUND} In diesem Bereich gibt es noch keine durchsuchbaren Dateien."])
+    question = (chat_id, body.content, chat["title"] == NEW_TITLE)
+    return StreamingResponse(_stream(request.app.state.db_path, question, sources, start), media_type="application/x-ndjson")
 
 
 def _line(**event) -> str:
     return json.dumps(event, ensure_ascii=False) + "\n"
 
 
-def _stream(db_path: Path, chat_id: int, sources: list[dict], tokens: Iterator[str]) -> Iterator[str]:
+def _execute(db_path: Path, sql: str, args: tuple) -> int | None:
+    conn = connect(db_path)  # eigene Verbindung: die der Anfrage ist beim Streamen schon zu
+    try:
+        with conn:
+            return conn.execute(sql, args).lastrowid
+    finally:
+        conn.close()
+
+
+def _stream(
+    db_path: Path, question: tuple[int, str, bool], sources: list[dict], start: Callable[[], Iterator[str]]
+) -> Iterator[str]:
+    """Erst die gefundenen Stellen (sofort), dann die Antwort.
+
+    Ollama schickt bis zum ersten Wort nichts, auf dem Intel-Mac 1–3 Minuten; so kann sie schon die Stellen lesen.
+    Die Frage wird erst gespeichert, wenn das Modell antwortet: Ist Ollama aus, bleibt der Chat unverändert.
+    """
+    chat_id, content, retitle = question
     answer: list[str] = []
+    tokens = None
     saved = False
 
     def save(suffix: str = "") -> int | None:
         nonlocal saved
         text = "".join(answer) + suffix
-        if saved or not text.strip():
+        if saved or not answer:
             return None
         saved = True
-        conn = connect(db_path)  # eigene Verbindung: die der Anfrage ist beim Streamen schon zu
-        try:
-            with conn:
-                return conn.execute(
-                    "INSERT INTO messages (chat_id, role, content, sources) VALUES (?, 'assistant', ?, ?)",
-                    (chat_id, text, json.dumps(sources, ensure_ascii=False)),
-                ).lastrowid
-        finally:
-            conn.close()
+        return _execute(
+            db_path,
+            "INSERT INTO messages (chat_id, role, content, sources) VALUES (?, 'assistant', ?, ?)",
+            (chat_id, text, json.dumps(sources, ensure_ascii=False)),
+        )
 
     try:
         yield _line(type="sources", sources=sources)
+        tokens = start()  # Verbindungs- und Modellfehler fallen hier auf, noch vor dem ersten Wort
         for text in tokens:
+            if not answer:
+                _execute(db_path, "INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat_id, content))
+                if retitle:
+                    _execute(db_path, "UPDATE chats SET title = ? WHERE id = ?", (content[:80], chat_id))
             answer.append(text)
             yield _line(type="token", text=text)
         yield _line(type="done", message_id=save())

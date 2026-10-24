@@ -40,7 +40,8 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 
 **Fragen stellen (Bereich „Chat“)**
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
-- Frage eintippen, Enter drücken. Die Antwort erscheint Wort für Wort.
+- Frage eintippen, Enter drücken. Sofort erscheinen die Stellen, die Félix gefunden hat: Du kannst schon darin lesen
+  (Klick öffnet die Datei), während Félix die Antwort schreibt. Die Antwort erscheint dann Wort für Wort.
 - Die kleinen Zahlen **[1]** und die Liste darunter sind die Belege. Ein Klick öffnet die Datei an der Stelle.
 - **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
 - Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
