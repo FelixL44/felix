@@ -3,6 +3,7 @@
 Ohne Zustand auf dem Server: Die App schickt Frage und erwartete Antwort zum Bewerten wieder mit.
 """
 
+import json
 import random
 
 from fastapi import APIRouter, Depends, Request
@@ -10,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import jobs
 from .api import store
-from .providers import get_provider
+from .providers import FOREIGN_SCRIPT, get_provider
 from .search import label
 from .settings import load
 from .storage import Store, UserError
@@ -113,7 +114,8 @@ def question(body: QuestionIn, request: Request, s: Store = Depends(store)):
         reply = provider.complete_json(model, messages, schema)
         asked, expected = str(reply.get("frage", "")).strip(), str(reply.get("richtig" if body.choice else "antwort", "")).strip()
         options = _options(expected, reply.get("falsch")) if body.choice else None
-        if asked and expected and (options or not body.choice):
+        foreign = FOREIGN_SCRIPT.search(json.dumps(reply, ensure_ascii=False))  # ins Chinesische gerutscht: neuer Versuch
+        if asked and expected and (options or not body.choice) and not foreign:
             source = {"file_id": file["id"], "file": file["name"], "page": chunk["page"], "label": label(file["name"], chunk["page"], chunk["heading"])}
             found = {"question": asked, "expected": expected, "source": source}
             if options:
@@ -137,5 +139,7 @@ def grade(body: GradeIn, s: Store = Depends(store)):
     answer = f"Frage: {body.question}\n\nErwartete Antwort: {body.expected}\n\nAntwort der Studentin: {body.answer}"
     messages = [{"role": "system", "content": GRADE_PROMPT}, {"role": "user", "content": answer}]
     reply = get_provider(settings).complete_json(jobs.learning_model(settings), messages, GRADE_SCHEMA)
-    verdict = reply.get("bewertung")
-    return {"verdict": verdict if verdict in VERDICTS else "teilweise", "feedback": str(reply.get("rueckmeldung", "")).strip()}
+    verdict, feedback = reply.get("bewertung"), str(reply.get("rueckmeldung", "")).strip()
+    if FOREIGN_SCRIPT.search(feedback):
+        feedback = ""  # ins Chinesische gerutscht: dann nur das Urteil zeigen
+    return {"verdict": verdict if verdict in VERDICTS else "teilweise", "feedback": feedback}

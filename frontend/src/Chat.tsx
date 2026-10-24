@@ -73,8 +73,9 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
     setBusy(true)
     setError(null)
     setInput('')
-    const started = Date.now()
-    const timer = setInterval(() => setWaiting(Math.round((Date.now() - started) / 1000)), 1000)
+    let waitingSince: number | null = Date.now() // null, sobald Wörter kommen
+    let replied = false // irgendein Wort angekommen: dann ist die Frage gespeichert
+    const timer = setInterval(() => waitingSince !== null && setWaiting(Math.round((Date.now() - waitingSince) / 1000)), 1000)
     setWaiting(0)
     try {
       let id = chatId
@@ -83,16 +84,20 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
         setChatId(id)
       }
       setMessages((m) => [...m, { role: 'user', content }, { role: 'assistant', content: '' }])
-      let answered = false
       await streamChat(id, content, (e) => {
         if (e.type === 'sources') update((last) => ({ ...last, sources: e.sources }))
         if (e.type === 'token') {
-          answered = true
-          clearInterval(timer)
+          replied = true
+          waitingSince = null
           setWaiting(null)
           update((last) => ({ ...last, content: last.content + e.text }))
         }
-        if (e.type === 'error' && !answered) throw new Error(e.detail)
+        if (e.type === 'restart') {
+          waitingSince = Date.now()
+          setWaiting(0)
+          update((last) => ({ ...last, content: '' }))
+        }
+        if (e.type === 'error' && !replied) throw new Error(e.detail)
         if (e.type === 'error') update((last) => ({ ...last, error: e.detail }))
         if (e.type === 'done') update((last) => ({ ...last, id: e.message_id }))
       })

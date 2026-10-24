@@ -66,6 +66,7 @@ export type Job = {
 export type ChatEvent =
   | { type: 'sources'; sources: Source[] }
   | { type: 'token'; text: string }
+  | { type: 'restart' } // Antwort war unbrauchbar (fremde Schrift), Félix fängt neu an
   | { type: 'done'; message_id: number | null }
   | { type: 'error'; detail: string }
 

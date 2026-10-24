@@ -6,11 +6,15 @@ Rechner nie verlassen, auch wenn der Chat einen externen Server nutzt.
 """
 
 import json
+import re
 from collections.abc import Iterator
 
 import httpx
 
 TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts kann Minuten dauern
+# Qwen-Modelle rutschen selten ins Chinesische (beim Test 24.10.2026 mitten in einer deutschen Antwort);
+# solche Antworten werden verworfen bzw. neu angefangen, in deutschen und englischen Unterlagen kommt die Schrift nicht vor
+FOREIGN_SCRIPT = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
 EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
 

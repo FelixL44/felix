@@ -17,6 +17,7 @@ class FakeModel:
     def __init__(self):
         self.calls: list[tuple[str, list[dict]]] = []
         self.reply = ["Objektpermanenz entsteht ", "mit etwa acht Monaten [1]."]
+        self.first_replies: list[list[str]] = []  # Antworten für die ersten Aufrufe, danach self.reply
         self.fail_before: Exception | None = None
         self.fail_midway = False
 
@@ -27,9 +28,10 @@ class FakeModel:
         if self.fail_before:
             raise self.fail_before
         self.calls.append((model, messages))
+        reply = self.first_replies.pop(0) if self.first_replies else self.reply
 
         def tokens():
-            for i, text in enumerate(self.reply):
+            for i, text in enumerate(reply):
                 if self.fail_midway and i == 1:
                     raise ProviderError("Ollama meldet einen Fehler: zu wenig Arbeitsspeicher")
                 yield text
@@ -97,7 +99,7 @@ def test_prompt_has_rules_numbered_sources_and_question(c, llm):
     for rule in ("auf Deutsch", "[2]", "Dazu habe ich in deinen Unterlagen nichts gefunden.", "Rate nicht", "Rückfragen"):
         assert rule in messages[0]["content"]
     assert "[1] piaget.txt, S. 2\n" in messages[-1]["content"]
-    assert messages[-1]["content"].endswith("Frage: Ab wann gibt es Objektpermanenz?")
+    assert messages[-1]["content"].endswith("Frage: Ab wann gibt es Objektpermanenz?\n\nAntworte auf Deutsch.")
 
 
 def test_fast_mode_uses_fewer_sources_and_short_answers(c, llm):
@@ -118,7 +120,7 @@ def test_follow_up_question_sees_the_conversation(c, llm):
     _, messages = llm.calls[1]
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
     assert messages[1]["content"] == "Ab wann gibt es Objektpermanenz?"
-    assert messages[-1]["content"].endswith("Vorige Frage: Ab wann gibt es Objektpermanenz?\nFrage: Und wer hat das kritisiert?")
+    assert "Vorige Frage: Ab wann gibt es Objektpermanenz?\nFrage: Und wer hat das kritisiert?" in messages[-1]["content"]
 
 
 def test_labels_name_the_unit_of_each_format():
@@ -174,6 +176,20 @@ def test_model_unreachable_still_shows_sources_and_saves_nothing(c, llm):
     assert events[0]["sources"] and "Ollama" in events[1]["detail"]
     saved = c.get(f"/api/chats/{chat_id}").json()
     assert (saved["messages"], saved["title"]) == ([], "Neuer Chat")
+
+
+def test_answer_slipping_into_chinese_starts_over_once(c, llm):
+    """qwen2.5 schrieb im Test mitten in der deutschen Antwort Chinesisch: verwerfen und einmal neu anfangen."""
+    llm.first_replies = [["Power ist die Wahrscheinlichkeit, einen", "真的很好，但是"]]
+    chat_id = new_chat(c)["id"]
+    events = ask(c, chat_id, "Was ist Power?")
+    assert [e["type"] for e in events] == ["sources", "token", "restart", "token", "token", "done"]
+    assert len(llm.calls) == 2
+    saved = c.get(f"/api/chats/{chat_id}").json()["messages"]
+    assert [(m["role"], m["content"]) for m in saved] == [
+        ("user", "Was ist Power?"),  # nur einmal, obwohl schon ein Wort der ersten Antwort kam
+        ("assistant", "Objektpermanenz entsteht mit etwa acht Monaten [1]."),
+    ]
 
 
 def test_error_during_answer_keeps_the_partial_answer(c, llm):
