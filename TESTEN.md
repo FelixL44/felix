@@ -29,6 +29,8 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 ## 4. Suchen und Lernen
 - [ ] Suchfeld oben links: Findet es die richtigen Stellen?
 - [ ] **Lernen → Karteikarten**: „Aus Datei erstellen“, Vorschläge prüfen und übernehmen, eine Runde lernen.
+- [ ] Beim Lernen nur mit der Tastatur: **Leertaste** dreht die Karte (schön animiert?), **1**/**2** bewertet. Am Ende Fanfare und Konfetti?
+- [ ] **Einstellungen → Töne**: jeden Ton einmal anhören. Welcher gefällt? Ist er zu laut oder zu leise? Auf „Aus“: bleibt es still?
 - [ ] **Lernen → Frag mich ab**, **Multiple Choice**: fünf Fragen. Sind sie sinnvoll, und ist genau eine Antwort richtig?
 - [ ] **Frag mich ab**, **Freie Antwort**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
 - [ ] **Lernen → Glossar**: „Aus Datei sammeln“. Sind die Begriffe und Erklärungen brauchbar?

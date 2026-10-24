@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, send, type CardSource, type Term, type Tree } from './api'
-import { CardEditor, indexedFiles, useJobs } from './Cards'
+import { CardEditor, fileOptions, useJobs } from './Cards'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 
@@ -23,12 +23,12 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
   const jobs = useJobs('glossary', moduleId, load)
 
   async function collect() {
-    const files = indexedFiles(tree, moduleId)
-    if (!files.length) return setError('In diesem Modul gibt es noch keine eingelesenen Dateien.')
+    const options = fileOptions(tree, moduleId)
+    if (!options.length) return setError('Hier gibt es noch keine eingelesenen Dateien.')
     const file = await ask({
       title: 'Begriffe aus einer Datei sammeln',
       message: 'Félix trägt Fachbegriffe mit kurzer Erklärung ins Glossar ein. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
-      options: files.map((f) => ({ value: String(f.id), label: f.name })),
+      options,
       confirm: 'Weiter',
     })
     if (!file) return
@@ -65,14 +65,14 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-2xl font-semibold">Glossar{moduleName ? ` – ${moduleName}` : ''}</h2>
-        <button className={button} disabled={moduleId === null} onClick={() => setEditing('new')}>
+        <button className={button} disabled={moduleId === null} title={moduleId === null ? 'Erst links ein Modul wählen' : undefined} onClick={() => setEditing('new')}>
           Neuer Begriff
         </button>
-        <button className={button} disabled={moduleId === null} onClick={collect}>
+        <button className={button} onClick={collect}>
           Aus Datei sammeln
         </button>
       </header>
-      {moduleId === null && <p className="mb-4 text-sm text-gray-600">Zum Anlegen von Begriffen links ein Modul wählen.</p>}
+      {moduleId === null && <p className="mb-4 text-sm text-gray-600">Für einen neuen Begriff links ein Modul wählen. „Aus Datei sammeln“ geht auch über alle Module.</p>}
 
       {running.map((j) => (
         <p key={j.id} role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">

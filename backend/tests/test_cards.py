@@ -110,12 +110,13 @@ def test_generated_cards_arrive_as_drafts_with_their_page(c, monkeypatch):
             {"frage": "", "antwort": "leer, wird übersprungen", "abschnitt": 1},
             {"frage": "Falsche Nummer", "antwort": "landet beim ersten Abschnitt", "abschnitt": 99},
             {"frage": "wer kritisierte Piaget?", "antwort": "doppelt, wird übersprungen", "abschnitt": 3},
+            {"frage": "客体永久性是什么？", "antwort": "ins Chinesische gerutscht, wird übersprungen", "abschnitt": 2},
         ]
     }
     model = FakeModel(reply)
     monkeypatch.setattr(jobs, "get_provider", model)
     c.put("/api/settings", json={"chat_model": "qwen2.5:3b", "cards_model": "qwen2.5:7b"})
-    job = c.post("/api/cards/generate", json={"file_id": file_id(c), "count": 5}).json()
+    job = c.post("/api/cards/generate", json={"file_id": file_id(c), "count": 6}).json()
     assert wait_for(c, job["id"])["created"] == 3
 
     drafts = cards_of(c, status="draft")
@@ -124,7 +125,7 @@ def test_generated_cards_arrive_as_drafts_with_their_page(c, monkeypatch):
         ("Wer kritisierte Piaget?", 3),
         ("Falsche Nummer", 1),
     ]
-    assert "genau 5 Karteikarten" in model.calls[0][0]["content"]
+    assert "genau 6 Karteikarten" in model.calls[0][0]["content"]
     assert model.model == "qwen2.5:7b"  # eigenes Modell für Karteikarten, nicht das schnelle Chat-Modell
     assert "[2] piaget.txt, S. 2\nObjektpermanenz" in model.calls[0][1]["content"]
     assert cards_of(c) == []  # Entwürfe zählen noch nicht zum Lernen

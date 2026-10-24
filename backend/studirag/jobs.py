@@ -4,6 +4,7 @@ Sie laufen nacheinander, weil Ollama ohnehin nur eine Anfrage zügig rechnet. De
 was ein Auftrag erzeugt hat, steht sofort in SQLite und überlebt einen Neustart.
 """
 
+import json
 import logging
 import sqlite3
 import threading
@@ -14,7 +15,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, FastAPI, Request
 
 from .db import connect
-from .providers import ProviderError, get_provider
+from .providers import FOREIGN_SCRIPT, ProviderError, get_provider
 from .search import label
 from .settings import load
 from .storage import Conflict, Store, UserError
@@ -127,6 +128,8 @@ def over_file(
         for batch, n in zip(picked, wanted):
             messages = [{"role": "system", "content": prompt.format(n=n)}, {"role": "user", "content": sections(job["file"], batch)}]
             for item in provider.complete_json(model, messages, schema).get(key, [])[:n]:
+                if FOREIGN_SCRIPT.search(json.dumps(item, ensure_ascii=False)):
+                    continue  # ins Chinesische gerutscht
                 number = item.get("abschnitt")
                 source = batch[number - 1] if isinstance(number, int) and 1 <= number <= len(batch) else batch[0]
                 created += save(conn, item, source)

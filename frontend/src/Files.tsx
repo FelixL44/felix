@@ -4,7 +4,7 @@ import { useDialog } from './Dialog'
 import { DRAG_TYPE, FolderTree, type Actions } from './FolderTree'
 
 export const button =
-  'rounded-md border border-gray-300 bg-white px-3 py-1.5 hover:bg-gray-100 focus-within:outline-2 focus-within:outline-blue-500'
+  'rounded-md border border-gray-300 bg-white px-3 py-1.5 hover:bg-gray-100 focus-within:outline-2 focus-within:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white'
 
 function group<T extends { name: string }, K>(items: T[], key: (t: T) => K) {
   const map = new Map<K, T[]>()

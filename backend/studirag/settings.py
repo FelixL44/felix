@@ -28,6 +28,7 @@ DEFAULTS = {
     "num_ctx": 8192,  # Ollama-Standard (2048–4096) ist für Quellen + Verlauf zu klein
     "fast_mode": False,  # Schnellmodus: 3 statt 5 Quellen und knappe Antworten (für langsame Laptops)
     "theme": "system",  # Darstellung: system | light | dark
+    "sound": "retro",  # Ton bei richtigen Antworten und geschafften Runden (frontend/src/reward.ts); off = aus
     "user_name": "",  # so spricht Félix sie an
     "onboarded": False,  # Begrüßung, Einrichtung und Rundgang einmal durchlaufen
 }
@@ -76,6 +77,7 @@ class SettingsIn(BaseModel):
     num_ctx: int | None = Field(default=None, ge=1024, le=131072)
     fast_mode: bool | None = None
     theme: str | None = Field(default=None, pattern="^(system|light|dark)$")
+    sound: str | None = Field(default=None, pattern="^(pling|glocke|marimba|retro|off)$")
     user_name: str | None = Field(default=None, max_length=40)
     onboarded: bool | None = None
     confirm_reindex: bool = False  # Wechsel des Embedding-Modells bewusst bestätigen

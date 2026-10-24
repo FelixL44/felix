@@ -29,13 +29,17 @@ def c(client):
 
 
 def test_question_comes_from_a_long_section_in_the_chosen_module(c, monkeypatch):
-    model = Replies({"frage": "", "antwort": ""}, {"frage": "Wann entsteht Objektpermanenz?", "antwort": "Im sensomotorischen Stadium."})
+    model = Replies(
+        {"frage": "", "antwort": ""},  # kein Lernstoff
+        {"frage": "客体永久性什么时候出现？", "antwort": "Im sensomotorischen Stadium."},  # ins Chinesische gerutscht
+        {"frage": "Wann entsteht Objektpermanenz?", "antwort": "Im sensomotorischen Stadium."},
+    )
     monkeypatch.setattr(quiz, "get_provider", model)
     r = c.post("/api/quiz/question", json={"folder_id": folder(c, "Entwicklungspsychologie")})
     assert r.status_code == 200, r.text
     assert r.json()["question"] == "Wann entsteht Objektpermanenz?"
     assert r.json()["source"]["label"] == "piaget.txt, S. 2"  # nicht der kurze Abschnitt auf S. 1
-    assert len(model.calls) == 2  # erster Abschnitt ohne Lernstoff: neuer Versuch
+    assert len(model.calls) == 3  # beide unbrauchbaren Antworten: neuer Versuch
     assert model.calls[0][0] == "qwen2.5:7b"
 
 

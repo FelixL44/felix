@@ -7,6 +7,7 @@ import { Files } from './Files'
 import { Glossary } from './Glossary'
 import { Onboarding, type Stage } from './Onboarding'
 import { Quiz } from './Quiz'
+import { setSound } from './reward'
 import { Search } from './Search'
 import { SettingsPage } from './Settings'
 import { Viewer } from './Viewer'
@@ -53,6 +54,10 @@ export default function App() {
       })
       .catch((e) => setError(e.message))
   }, [load])
+
+  useEffect(() => {
+    if (settings) setSound(settings.sound)
+  }, [settings])
 
   const theme = settings?.theme ?? 'system'
   useEffect(() => {

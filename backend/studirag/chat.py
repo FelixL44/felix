@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from . import jobs
 from .api import store
 from .db import connect
-from .providers import ProviderError, get_provider, warm_up
+from .providers import FOREIGN_SCRIPT, ProviderError, get_provider, warm_up
 from .search import label, search
 from .settings import load
 from .storage import NotFound, Store, UserError
@@ -55,7 +55,8 @@ def build_messages(question: str, sources: list[dict], history: list[dict], fast
     return [
         {"role": "system", "content": SYSTEM + (FAST_RULE if fast else "")},
         *past,
-        {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}"},
+        # Sprache auch ganz am Ende: kleine Modelle halten sich am stärksten an das zuletzt Gelesene (Qwen → Chinesisch)
+        {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}\n\nAntworte auf Deutsch."},
     ]
 
 
@@ -214,7 +215,7 @@ def _stream(
     chat_id, content, retitle = question
     answer: list[str] = []
     tokens = None
-    saved = False
+    saved = asked = False
 
     def save(suffix: str = "") -> int | None:
         nonlocal saved
@@ -230,19 +231,32 @@ def _stream(
 
     try:
         yield _line(type="sources", sources=sources)
-        tokens = start()  # Verbindungs- und Modellfehler fallen hier auf, noch vor dem ersten Wort
-        for text in tokens:
-            if not answer:
-                _execute(db_path, "INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat_id, content))
-                if retitle:
-                    _execute(db_path, "UPDATE chats SET title = ? WHERE id = ?", (content[:80], chat_id))
-            answer.append(text)
-            yield _line(type="token", text=text)
+        for attempt in (1, 2):
+            tokens = start()  # Verbindungs- und Modellfehler fallen hier auf, noch vor dem ersten Wort
+            for text in tokens:
+                if attempt == 1 and FOREIGN_SCRIPT.search(text):
+                    break  # ins Chinesische gerutscht: einmal von vorn, statt Unlesbares stehen zu lassen
+                if not asked:
+                    asked = True
+                    _execute(db_path, "INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat_id, content))
+                    if retitle:
+                        _execute(db_path, "UPDATE chats SET title = ? WHERE id = ?", (content[:80], chat_id))
+                answer.append(text)
+                yield _line(type="token", text=text)
+            else:
+                break
+            _close(tokens)
+            answer.clear()
+            yield _line(type="restart")
         yield _line(type="done", message_id=save())
     except ProviderError as e:
         save(f"\n\n(Antwort abgebrochen: {e})")
         yield _line(type="error", detail=str(e))
     finally:
         save()  # Browser hat die Verbindung getrennt: Bisheriges trotzdem behalten
-        if close := getattr(tokens, "close", None):
-            close()  # beendet auch die Anfrage an das Modell
+        _close(tokens)  # beendet auch die Anfrage an das Modell
+
+
+def _close(tokens) -> None:
+    if close := getattr(tokens, "close", None):
+        close()
