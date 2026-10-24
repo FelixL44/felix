@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api, send, type Settings, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
+import { preview, SOUNDS } from './reward'
 
 type Problem = { title: string; help: string }
 type Props = { tree: Tree; settings: Settings; onSaved: (s: Settings) => void; reloadTree: () => void; onTour: () => void }
@@ -219,6 +220,25 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
             ] as const
           ).map(([theme, label]) => (
             <Radio key={theme} checked={settings.theme === theme} onChange={() => send<Settings>('PUT', '/settings', { theme }).then(onSaved)}>
+              {label}
+            </Radio>
+          ))}
+        </fieldset>
+      </Section>
+
+      <Section title="Töne">
+        <p className="text-gray-600">Ein kurzer Ton bei richtigen Antworten, eine kleine Fanfare, wenn eine Lernrunde geschafft ist. Beim Auswählen hörst du ihn.</p>
+        <fieldset className="space-y-2">
+          <legend className="sr-only">Ton wählen</legend>
+          {SOUNDS.map(([sound, label]) => (
+            <Radio
+              key={sound}
+              checked={settings.sound === sound}
+              onChange={() => {
+                preview(sound)
+                send<Settings>('PUT', '/settings', { sound }).then(onSaved)
+              }}
+            >
               {label}
             </Radio>
           ))}

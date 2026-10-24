@@ -65,8 +65,12 @@ Links ein Modul wählen. Oben wählst du zwischen **Karteikarten**, **Frag mich 
 - **Aus dem Chat oder der Abfrage**: **Als Karteikarte speichern**.
 - **Selbst schreiben**: **Neue Karte**.
 
-Zum Lernen Karte anklicken (oder Leertaste), dann **Kann ich gut**, **Kann ich weniger gut** oder **Verwerfen** (löscht die
-Karte). Was du weniger gut kannst, kommt in jeder Runde zuerst dran.
+Zum Lernen die Karte anklicken oder **Leertaste** drücken, dann dreht sie sich um. Danach **Kann ich gut** (Taste **2**),
+**Kann ich weniger gut** (Taste **1**) oder **Verwerfen** (löscht die Karte, deshalb ohne Taste). Was du weniger gut kannst,
+kommt in jeder Runde zuerst dran. Bei „Frag mich ab“ mit Multiple Choice wählst du mit **A–D**.
+
+Richtige Antworten klingen kurz, eine geschaffte Runde gibt eine kleine Fanfare mit Konfetti. Den Ton wählst oder
+schaltest du unter **Einstellungen → Töne** aus.
 
 *Frag mich ab:* Félix stellt dir eine Frage zu einer zufälligen Stelle aus deinen Unterlagen. Bei **Multiple Choice** wählst du
 eine von vier Antworten und siehst sofort, ob sie stimmt. Bei **Freie Antwort** antwortest du in eigenen Worten, Félix sagt

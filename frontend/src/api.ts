@@ -1,3 +1,5 @@
+import type { Sound } from './reward'
+
 export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null }
 export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
 export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null }
@@ -17,6 +19,7 @@ export type Settings = {
   num_ctx: number
   fast_mode: boolean
   theme: 'system' | 'light' | 'dark'
+  sound: Sound
   user_name: string
   onboarded: boolean
   remote_warning: string | null

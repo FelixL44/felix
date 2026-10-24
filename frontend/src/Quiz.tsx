@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { send, type CardSource, type Grade, type QuizQuestion } from './api'
 import { CardEditor } from './Cards'
 import { button } from './Files'
+import { play } from './reward'
 
 type Props = { name: string; moduleId: number | null; choice: boolean; setChoice: (on: boolean) => void; openSource: (s: CardSource) => void }
 type Result = Grade | 'unknown' // unknown = „Weiß ich nicht“
@@ -72,7 +73,21 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
     setPicked(i)
     setResult({ verdict, feedback: '' })
     count(verdict)
+    if (verdict === 'richtig') play('right')
   }
+
+  // Multiple Choice per Tastatur: A–D oder 1–4
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!options || result || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.target as HTMLElement).closest('input, textarea, select, dialog')) return
+      const key = e.key.toLowerCase()
+      const i = Math.max('abcd'.indexOf(key), '1234'.indexOf(key))
+      if (key.length === 1 && i >= 0 && i < options.length) pick(i)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   async function grade() {
     if (!question || !answer.trim()) return
@@ -82,6 +97,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
       const graded = await send<Grade>('POST', '/quiz/grade', { question: question.question, expected: question.expected, answer })
       setResult(graded)
       count(graded.verdict)
+      if (graded.verdict === 'richtig') play('right')
     } catch (e) {
       setError((e as Error).message)
     }
