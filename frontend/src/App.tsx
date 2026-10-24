@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, byName, filesFromDrop, send, uploadAll, type CardSource, type FileItem, type Settings, type Source, type Status, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, quoteOf, send, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
 import { Cards } from './Cards'
 import { Chat } from './Chat'
 import { useDialog } from './Dialog'
@@ -36,7 +36,7 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [onboarding, setOnboarding] = useState<Stage | null>(null)
   const [moduleId, setModuleId] = useState<number | null>(null) // im Chat: null = alle Module
-  const [viewing, setViewing] = useState<{ file: { id: number; name: string }; page?: number | null } | null>(null)
+  const [viewing, setViewing] = useState<{ file: { id: number; name: string }; page?: number | null; quote?: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -135,7 +135,9 @@ export default function App() {
   }
 
   const name = settings?.user_name ?? ''
-  const openCardSource = (s: CardSource) => setViewing({ file: { id: s.file_id, name: s.file }, page: s.page })
+  // Mit Text der Fundstelle (Chat, Suche) markiert der Viewer die Stelle; Karten und Glossar kennen nur die Seite
+  const openSource = (s: CardSource & { text?: string }) =>
+    setViewing({ file: { id: s.file_id, name: s.file }, page: s.page, quote: s.text ? quoteOf(s.text) : undefined })
   const counts = status?.counts ?? {}
   const working = (counts.pending ?? 0) + (counts.processing ?? 0)
   const selected = view === 'search' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
@@ -292,7 +294,7 @@ export default function App() {
                   api<Settings>('/settings').then(setSettings)
                 })
               }}
-              openSource={(s: Source) => setViewing({ file: { id: s.file_id, name: s.file }, page: s.page })}
+              openSource={openSource}
             />
           )}
           {view === 'learn' && (
@@ -310,7 +312,7 @@ export default function App() {
                   </button>
                 ))}
               </nav>
-              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={openCardSource} />}
+              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={openSource} />}
               {learnTab === 'quiz' && (
                 <Quiz
                   key={`${moduleId ?? 'alle'}-${quizChoice}`}
@@ -318,13 +320,13 @@ export default function App() {
                   moduleId={moduleId}
                   choice={quizChoice}
                   setChoice={setQuizChoice}
-                  openSource={openCardSource}
+                  openSource={openSource}
                 />
               )}
-              {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={openCardSource} />}
+              {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={openSource} />}
             </>
           )}
-          {view === 'search' && <Search key={query} query={query} openSource={openCardSource} />}
+          {view === 'search' && <Search key={query} query={query} openSource={openSource} />}
           {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
         </div>
       </main>
@@ -342,7 +344,7 @@ export default function App() {
           onClose={() => setOnboarding(null)}
         />
       )}
-      {viewing && <Viewer file={viewing.file} page={viewing.page} onClose={() => setViewing(null)} />}
+      {viewing && <Viewer file={viewing.file} page={viewing.page} quote={viewing.quote} onClose={() => setViewing(null)} />}
       {dialog}
     </div>
   )
