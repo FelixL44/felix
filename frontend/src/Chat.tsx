@@ -40,7 +40,9 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
   useEffect(() => {
     loadChats().catch((e) => setError(e.message)) // Modulwechsel: App legt Chat per key neu an
   }, [loadChats])
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages, waiting])
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' }) // nicht zurückgeben: neuere Browser liefern ein Promise, React hielte es für die Aufräumfunktion
+  }, [messages, waiting])
 
   async function openChat(id: number) {
     setError(null)
