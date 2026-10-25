@@ -1,8 +1,10 @@
 import katex from 'katex'
 import type { ReactNode } from 'react'
 
-/** Wie ein Beleg [n] dargestellt wird (nur im Chat); null = als Text lassen. */
-type Cite = (n: number, key: number) => ReactNode | null
+/** Wie ein Verweis mit Nummer dargestellt wird; null = als Text lassen. */
+type Hook = (n: number, key: number) => ReactNode | null
+/** cite: Beleg [n] im Chat; slide: „(Folie n)“ in der Mitschrift, springt in den Folien daneben. */
+type Links = { cite?: Hook; slide?: Hook }
 type Block = { kind: 'p' | 'h' | 'ul' | 'ol'; lines: string[]; start?: number } // start: erste Nummer bzw. Ebene der Überschrift
 
 const HEADING = ['', 'mt-5 mb-2 text-xl font-semibold first:mt-0', 'mt-4 mb-1 text-lg font-semibold first:mt-0'] // # und ##; tiefer: fett
@@ -11,12 +13,12 @@ const HEADING = ['', 'mt-5 mb-2 text-xl font-semibold first:mt-0', 'mt-4 mb-1 te
 const DISPLAY_MATH = /\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g
 // **fett**, Formeln und [n]; Formeln im Satz \( … \) oder $ … $ wie bei Pandoc (kein Leerzeichen innen am Rand,
 // keine Ziffer danach), damit „1 $ oder 20 $“ Text bleibt
-const TOKENS = /(\*\*[^*]+\*\*|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|\\\(.+?\\\)|\$[^\s$](?:[^$]*?[^\s$])?\$(?!\d)|\[\d+\])/g
+const TOKENS = /(\*\*[^*]+\*\*|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|\\\(.+?\\\)|\$[^\s$](?:[^$]*?[^\s$])?\$(?!\d)|\[\d+\]|\(Folie \d+\))/g
 
 /** Absätze, Aufzählungen, Überschriften, **fett** und Formeln ohne Markdown-Bibliothek; klappt auch mitten im Schreiben. */
-export function Markdown({ text, cite }: { text: string; cite?: Cite }) {
+export function Markdown({ text, ...links }: { text: string } & Links) {
   const nodes: ReactNode[] = []
-  const add = (part: string) => blocks(part).forEach((b) => nodes.push(block(b, nodes.length, cite)))
+  const add = (part: string) => blocks(part).forEach((b) => nodes.push(block(b, nodes.length, links)))
   let rest = 0
   for (const m of text.matchAll(DISPLAY_MATH)) {
     add(text.slice(rest, m.index))
@@ -46,9 +48,9 @@ function blocks(text: string): Block[] {
   return found
 }
 
-function block(b: Block, key: number, cite?: Cite): ReactNode {
+function block(b: Block, key: number, links: Links): ReactNode {
   if (b.kind === 'ul' || b.kind === 'ol') {
-    const items = b.lines.map((l, j) => <li key={j}>{inline(l, cite)}</li>)
+    const items = b.lines.map((l, j) => <li key={j}>{inline(l, links)}</li>)
     return b.kind === 'ul' ? (
       <ul key={key} className="my-2 list-disc space-y-1 pl-6">
         {items}
@@ -61,12 +63,12 @@ function block(b: Block, key: number, cite?: Cite): ReactNode {
   }
   return (
     <p key={key} className={b.kind === 'h' ? (HEADING[b.start!] ?? 'mt-4 mb-1 font-semibold first:mt-0') : 'my-2 first:mt-0 last:mb-0'}>
-      {inline(b.lines[0], cite)}
+      {inline(b.lines[0], links)}
     </p>
   )
 }
 
-function inline(text: string, cite?: Cite): ReactNode[] {
+function inline(text: string, links: Links = {}): ReactNode[] {
   return text.split(TOKENS).map((part, i) => {
     const bold = part.match(/^\*\*(.+)\*\*$/s)
     if (bold) return <strong key={i}>{bold[1]}</strong>
@@ -75,7 +77,8 @@ function inline(text: string, cite?: Cite): ReactNode[] {
     const math = part.match(/^(?:\\\((.+)\\\)|\$(.+)\$)$/s)
     if (math) return <Formula key={i} tex={math[1] ?? math[2]} />
     const n = part.match(/^\[(\d+)\]$/)
-    return (n && cite?.(Number(n[1]), i)) ?? part
+    const slide = part.match(/^\(Folie (\d+)\)$/)
+    return (n && links.cite?.(Number(n[1]), i)) ?? (slide && links.slide?.(Number(slide[1]), i)) ?? part
   })
 }
 

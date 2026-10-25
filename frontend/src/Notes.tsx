@@ -5,6 +5,16 @@ import { FileView } from './Viewer'
 
 type Props = { file: { id: number; name: string }; slides: FileItem | null; slideFiles: FileItem[]; onClose: () => void }
 
+const SLIDES_LINE = /^Folien: (.+)$/m
+
+/** Die Mitschrift merkt sich ihre Folien selbst (Zeile „Folien: …“ unter dem Titel), damit „Bearbeiten“ sie wieder daneben zeigt. */
+function withSlides(text: string, name: string | null) {
+  if (SLIDES_LINE.test(text)) return name ? text.replace(SLIDES_LINE, () => `Folien: ${name}`) : text.replace(/^Folien: .+\n*/m, '')
+  if (!name) return text
+  const at = text.match(/^# .*\n+/)?.[0].length ?? 0 // unter den Titel, sonst ganz oben
+  return `${text.slice(0, at)}Folien: ${name}\n\n${text.slice(at)}`
+}
+
 /** Knopf der Leiste; nimmt dem Textfeld den Fokus nicht weg, sonst wäre die markierte Stelle weg. */
 const Tool = ({ title, onClick, children }: { title?: string; onClick: () => void; children: React.ReactNode }) => (
   <button type="button" title={title} onMouseDown={(e) => e.preventDefault()} onClick={onClick} className="rounded px-2.5 py-1 text-sm hover:bg-gray-200">
@@ -21,6 +31,7 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
   const stored = useRef('') // zuletzt gespeicherter Text
   const [text, setText] = useState<string | null>(null)
   const [slides, setSlides] = useState(firstSlides)
+  const [slidePage, setSlidePage] = useState<number | null>(null) // angesprungene Folie, wird eingerahmt
   const [editing, setEditing] = useState(true)
   const [saved, setSaved] = useState<'saved' | 'saving' | 'error'>('saved')
   const t = text ?? ''
@@ -33,9 +44,11 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
       .then((r) => r.text())
       .then((loaded) => {
         stored.current = loaded
-        setText(loaded)
+        const named = loaded.match(SLIDES_LINE)?.[1].trim()
+        if (!firstSlides && named) setSlides(slideFiles.find((f) => f.name === named) ?? null)
+        setText(firstSlides ? withSlides(loaded, firstSlides.name) : loaded)
       })
-  }, [file.id])
+  }, [file.id, firstSlides, slideFiles])
   // Automatisch speichern, 1,5 s nach dem letzten Tastendruck; eingelesen wird erst bei „Fertig“
   useEffect(() => {
     if (text === null || text === stored.current) return
@@ -92,9 +105,23 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
   }
 
   /** Gerade sichtbare Folie: bei PDFs fragt Félix pdf.js, bei PowerPoint die oberste sichtbare Folie in der Ansicht. */
+  function pdf() {
+    const frame = pane.current?.querySelector('iframe')?.contentWindow as (Window & { PDFViewerApplication?: { page: number } }) | null | undefined
+    return frame?.PDFViewerApplication
+  }
+
+  function showSlide(n: number) {
+    const viewer = pdf()
+    if (viewer) viewer.page = n
+    else {
+      pane.current?.querySelector(`#seite-${n}`)?.scrollIntoView({ block: 'start' })
+      setSlidePage(n)
+    }
+  }
+
   function currentSlide() {
-    const frame = pane.current?.querySelector('iframe')?.contentWindow as (Window & { PDFViewerApplication?: { page: number } }) | null
-    if (frame?.PDFViewerApplication) return frame.PDFViewerApplication.page
+    const viewer = pdf()
+    if (viewer) return viewer.page
     const top = (pane.current?.getBoundingClientRect().top ?? 0) + 80
     const passed = [...(pane.current?.querySelectorAll('section[id^="seite-"]') ?? [])].filter((s) => s.getBoundingClientRect().top <= top)
     return Number(passed.at(-1)?.id.slice(6)) || 1
@@ -152,7 +179,12 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
               Folien
               <select
                 value={slides?.id ?? ''}
-                onChange={(e) => setSlides(slideFiles.find((f) => String(f.id) === e.target.value) ?? null)}
+                onChange={(e) => {
+                  const next = slideFiles.find((f) => String(f.id) === e.target.value) ?? null
+                  setSlides(next)
+                  setText((old) => (old === null ? old : withSlides(old, next?.name ?? null)))
+                  setSaved('saving')
+                }}
                 className="max-w-56 rounded-md border border-gray-300 bg-white px-2 py-1"
               >
                 <option value="">keine</option>
@@ -174,7 +206,8 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
         <div className="flex min-h-0 flex-1">
           {slides && (
             <div ref={pane} className="flex min-h-0 w-1/2 border-r border-gray-200">
-              <FileView key={slides.id} file={slides} />
+              {/* PDF blättert über pdf.js selbst (showSlide); ein neues #page lüde den PDF-Viewer neu */}
+              <FileView key={slides.id} file={slides} page={slides.name.toLowerCase().endsWith('.pdf') ? null : slidePage} />
             </div>
           )}
           <div className="flex min-h-0 flex-1 flex-col">
@@ -208,7 +241,27 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
               />
             ) : (
               <div onClick={() => setEditing(true)} className="min-h-0 flex-1 cursor-text overflow-auto bg-white p-6 leading-relaxed" title="Klicken zum Schreiben">
-                <Markdown text={text} />
+                <Markdown
+                  text={text}
+                  slide={
+                    slides
+                      ? (n, key) => (
+                          <button
+                            key={key}
+                            type="button"
+                            title="Folie daneben zeigen"
+                            onClick={(e) => {
+                              e.stopPropagation() // nicht gleich ins Schreiben wechseln
+                              showSlide(n)
+                            }}
+                            className="rounded bg-blue-50 px-1.5 text-sm font-medium text-blue-700 hover:underline"
+                          >
+                            Folie {n}
+                          </button>
+                        )
+                      : undefined
+                  }
+                />
               </div>
             )}
           </div>
