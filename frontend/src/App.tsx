@@ -5,6 +5,7 @@ import { Chat } from './Chat'
 import { useDialog } from './Dialog'
 import { Files } from './Files'
 import { Glossary } from './Glossary'
+import { Notes } from './Notes'
 import { Onboarding, type Stage } from './Onboarding'
 import { Quiz } from './Quiz'
 import { setSound } from './reward'
@@ -37,6 +38,7 @@ export default function App() {
   const [onboarding, setOnboarding] = useState<Stage | null>(null)
   const [moduleId, setModuleId] = useState<number | null>(null) // im Chat: null = alle Module
   const [viewing, setViewing] = useState<{ file: { id: number; name: string }; page?: number | null; quote?: string } | null>(null)
+  const [writing, setWriting] = useState<{ file: { id: number; name: string }; slides: FileItem | null; slideFiles: FileItem[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -273,6 +275,7 @@ export default function App() {
                 upload={upload}
                 notify={setNotice}
                 openFile={(file: FileItem) => setViewing({ file })}
+                openNotes={(file, slides, slideFiles) => setWriting({ file, slides, slideFiles })}
               />
             ) : (
               <div className="mx-auto mt-24 max-w-md text-center text-gray-600">
@@ -345,6 +348,16 @@ export default function App() {
         />
       )}
       {viewing && <Viewer file={viewing.file} page={viewing.page} quote={viewing.quote} onClose={() => setViewing(null)} />}
+      {writing && (
+        <Notes
+          {...writing}
+          onClose={() => {
+            setWriting(null)
+            setNotice('Mitschrift gespeichert. Félix liest sie jetzt ein; danach findet der Chat sie, und unter „Lernen“ kannst du Karteikarten daraus erstellen.')
+            load()
+          }}
+        />
+      )}
       {dialog}
     </div>
   )

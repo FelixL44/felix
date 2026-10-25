@@ -36,18 +36,55 @@ const readable = (text: string, quote?: string) =>
     )
   })
 
-type Props = { file: { id: number; name: string }; page?: number | null; quote?: string; onClose: () => void }
+type Shown = { file: { id: number; name: string }; page?: number | null; quote?: string }
 
-export function Viewer({ file, page, quote, onClose }: Props) {
+export function Viewer({ file, page, quote, onClose }: Shown & { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-  const unit = ext.startsWith('ppt') ? 'Folie' : ext.startsWith('xls') ? 'Blatt' : 'Seite'
-  const [text, setText] = useState<string | null>(null)
-  const [pages, setPages] = useState<Page[] | string | null>(null) // string = Meldung, warum es keine Ansicht gibt
-
   useEffect(() => {
     if (!ref.current?.open) ref.current?.showModal() // StrictMode ruft Effekte doppelt auf
   }, [])
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={onClose}
+      aria-label={file.name}
+      className="m-auto h-[92vh] w-[92vw] max-w-none overflow-hidden rounded-xl p-0 shadow-2xl backdrop:bg-black/40"
+    >
+      <div className="flex h-full flex-col">
+        <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-2">
+          <h2 className="flex-1 truncate font-medium">
+            {file.name}
+            {page ? (
+              <span className="text-gray-500">
+                {' '}
+                · {unitOf(file.name)} {page}
+              </span>
+            ) : null}
+          </h2>
+          <a href={rawUrl(file.id, true)} className="rounded-md px-3 py-1.5 hover:bg-gray-100">
+            Herunterladen
+          </a>
+          <button onClick={onClose} className="rounded-md px-3 py-1.5 hover:bg-gray-100">
+            Schließen
+          </button>
+        </header>
+        <FileView file={file} page={page} quote={quote} />
+      </div>
+    </dialog>
+  )
+}
+
+const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
+const unitOf = (name: string) => (extOf(name).startsWith('ppt') ? 'Folie' : extOf(name).startsWith('xls') ? 'Blatt' : 'Seite')
+
+/** Inhalt einer Datei (ohne Rahmen): im Viewer und neben der Mitschrift für die Folien. */
+export function FileView({ file, page, quote }: Shown) {
+  const ext = extOf(file.name)
+  const unit = unitOf(file.name)
+  const [text, setText] = useState<string | null>(null)
+  const [pages, setPages] = useState<Page[] | string | null>(null) // string = Meldung, warum es keine Ansicht gibt
+
   useEffect(() => {
     if (TEXT.includes(ext)) fetch(rawUrl(file.id)).then((r) => r.text()).then(setText)
     if (OFFICE.includes(ext)) api<Page[]>(`/files/${file.id}/pages`).then(setPages).catch((e) => setPages(e.message))
@@ -113,33 +150,5 @@ export function Viewer({ file, page, quote, onClose }: Props) {
     )
   }
 
-  return (
-    <dialog
-      ref={ref}
-      onCancel={onClose}
-      aria-label={file.name}
-      className="m-auto h-[92vh] w-[92vw] max-w-none overflow-hidden rounded-xl p-0 shadow-2xl backdrop:bg-black/40"
-    >
-      <div className="flex h-full flex-col">
-        <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-2">
-          <h2 className="flex-1 truncate font-medium">
-            {file.name}
-            {page ? (
-              <span className="text-gray-500">
-                {' '}
-                · {unit} {page}
-              </span>
-            ) : null}
-          </h2>
-          <a href={rawUrl(file.id, true)} className="rounded-md px-3 py-1.5 hover:bg-gray-100">
-            Herunterladen
-          </a>
-          <button onClick={onClose} className="rounded-md px-3 py-1.5 hover:bg-gray-100">
-            Schließen
-          </button>
-        </header>
-        <div className="flex min-h-0 flex-1 bg-gray-50">{body}</div>
-      </div>
-    </dialog>
-  )
+  return <div className="flex min-h-0 flex-1 bg-gray-50">{body}</div>
 }

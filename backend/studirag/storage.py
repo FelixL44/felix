@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import unicodedata
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 
@@ -23,6 +24,7 @@ SEARCHABLE = {
     ".pdf", ".docx", ".pptx", ".xlsx", ".doc", ".ppt", ".xls",
     ".html", ".htm", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg",
 }  # fmt: skip
+EDITABLE = {".md", ".markdown", ".txt"}  # in Félix bearbeitbar (Mitschreiben)
 
 
 def status_for(name: str) -> str:
@@ -272,6 +274,37 @@ class Store:
             n += 1
             candidate = f"{stem} ({n}){suffix}"
         return candidate
+
+    def create_note(self, folder_id: int, title: str) -> int:
+        """Neue Mitschrift als Markdown-Datei; in einem Modul landet sie in dessen Ordner „Notizen“, falls es ihn gibt."""
+        title = clean_name(title)
+        if self.folder(folder_id)["parent_id"] is None:
+            notes = self.conn.execute("SELECT id FROM folders WHERE parent_id = ? AND name = 'Notizen'", (folder_id,)).fetchone()
+            folder_id = notes["id"] if notes else folder_id
+        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(f"# {title}\n\n".encode()))
+        assert file_id is not None  # nur versteckte Namen werden übersprungen, clean_name lässt keine zu
+        return file_id
+
+    def save_text(self, file_id: int, text: str, done: bool) -> None:
+        """Speichert eine Mitschrift. Eingelesen wird erst mit done (beim Schließen), nicht bei jedem automatischen
+        Speichern: das kostete auf dem Intel-Mac in der Vorlesung dauernd Rechenzeit. Schließt sie nicht (App beendet),
+        findet der Abgleich beim nächsten Start das geänderte Datum und liest dann ein."""
+        _, path = self.file(file_id)
+        if path.suffix.lower() not in EDITABLE:
+            raise UserError("Nur Notizen (.md, .txt) lassen sich in Félix bearbeiten.")
+        part = path.with_name(f".{path.name}.part")
+        try:
+            part.write_text(text, encoding="utf-8")
+            with self.conn:
+                if done:
+                    stat = part.stat()  # os.replace behält das Datum, die Datenbank stimmt danach mit der Platte überein
+                    self.conn.execute(
+                        "UPDATE files SET size = ?, mtime = ?, status = 'pending', error = NULL WHERE id = ?",
+                        (stat.st_size, stat.st_mtime, file_id),
+                    )
+                os.replace(part, path)
+        finally:
+            part.unlink(missing_ok=True)
 
     def update_file(self, file_id: int, name: str | None, folder_id: int | None) -> None:
         row, src = self.file(file_id)
