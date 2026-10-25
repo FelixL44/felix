@@ -3,8 +3,10 @@
 Félix ordnet deine Vorlesungsfolien, Skripte und Paper nach Modulen und beantwortet Fragen dazu. Jede Antwort zeigt,
 auf welche Stelle in deinen Unterlagen sie sich stützt. Ein Klick darauf öffnet die Datei genau an dieser Seite.
 
-**Alles bleibt auf deinem Laptop.** Deine Dateien, die Suche und das Sprachmodell laufen nur hier. Es wird nichts ins
-Internet geschickt. Damit erfüllst du die Regel deiner Uni, Skripte und Paper nicht in KI-Dienste außerhalb der EU zu laden.
+**Deine Unterlagen bleiben auf deinem Laptop.** Deine Dateien, die Suche und das Sprachmodell laufen nur hier; keine Datei,
+kein Dateiname, keine Frage und keine Antwort wird ins Internet geschickt. Damit erfüllst du die Regel deiner Uni, Skripte und
+Paper nicht in KI-Dienste außerhalb der EU zu laden. Einzige Ausnahme, nur wenn du zustimmst: eine anonyme Nutzungsstatistik
+(siehe „Datenschutz“ unten).
 
 ---
 
@@ -102,6 +104,23 @@ und alle Modelle da sind, und lädt fehlende nach.
 Unterstützt werden PDF (auch eingescannt), PowerPoint, Word, Excel, Text, Markdown, HTML und Bilder (Fotos von Tafelbildern).
 Alte Formate (.doc, .ppt, .xls) gehen nur, wenn [LibreOffice](https://de.libreoffice.org) installiert ist. Sonst die Datei in
 Word oder PowerPoint öffnen und neu als .docx bzw. .pptx speichern.
+
+## Datenschutz: anonyme Nutzungsstatistik
+
+Beim Einrichten fragt Félix, ob er anonym mitzählen darf. **Standard ist aus**, ohne dein Ja wird nichts gezählt und nichts gesendet.
+Mit deinem Ja schickt Félix einmal am Tag eine Statistik an PostHog (Server in der EU):
+
+- welche Bereiche du wie oft nutzt, wie lange Félix offen ist
+- Wartezeiten (z. B. bis zum ersten Wort einer Antwort) und Fehler, nur als Zahl oder fester Code
+- 👍/👎 zu Antworten (nur die Kategorie, nicht die Antwort) und, wenn du magst, deine Antworten auf Félix' Rückfragen
+- Laptop: System, Arbeitsspeicher, welche Modelle
+
+**Nie gesendet:** deine Unterlagen und Mitschriften, Datei- und Ordnernamen, deine Fragen und Félix' Antworten, dein Name.
+Das ist im Programm erzwungen: Félix speichert nur Zahlen und Werte aus festen Listen und wirft alles andere weg. Einzige
+Ausnahme ist der Text, den du selbst in Félix' Rückfrage schreibst; darauf weist das Fenster hin.
+
+Unter **Einstellungen → Datenschutz** schaltest du die Statistik an oder aus (aus löscht, was noch nicht gesendet ist) und
+siehst unter „Was wird gesendet?“ jedes gezählte Ereignis.
 
 ## 4. Deine Daten sichern
 

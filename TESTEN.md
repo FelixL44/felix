@@ -41,6 +41,8 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 
 ## 5. Rest
 - [ ] **Einstellungen → Verbindung testen**: Was steht da?
+- [ ] Beim Einrichten: Fragt Félix verständlich, ob er anonym mitzählen darf? **Einstellungen → Datenschutz → Was wird gesendet?**: Steht dort irgendetwas, das nach deinen Unterlagen oder deinem Namen aussieht? (Sollte nie.)
+- [ ] Unter einer Chat-Antwort 👍 oder 👎 (mit Grund) drücken: Kommt „Danke!“?
 - [ ] **Einstellungen → Darstellung → Dunkel**: Ist alles gut lesbar?
 - [ ] App schließen und neu starten: Ist alles noch da?
 - [ ] Optional: **Tempotest.command** (Mac) und die Zeile mit `TEMPOTEST` notieren.
