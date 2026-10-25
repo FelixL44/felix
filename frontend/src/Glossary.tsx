@@ -3,6 +3,7 @@ import { api, send, type CardSource, type Term, type Tree } from './api'
 import { CardEditor, fileOptions, useJobs } from './Cards'
 import { useDialog } from './Dialog'
 import { button } from './Files'
+import { Rich } from './Markdown'
 
 type Props = { tree: Tree; moduleId: number | null; openSource: (s: CardSource) => void }
 
@@ -109,8 +110,8 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
         <dl className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
           {shown.map((t) => (
             <div key={t.id} className="p-4">
-              <dt className="font-semibold">{t.term}</dt>
-              <dd className="mt-1 whitespace-pre-wrap text-gray-700">{t.definition}</dd>
+              <dt className="font-semibold"><Rich text={t.term} /></dt>
+              <dd className="mt-1 whitespace-pre-wrap text-gray-700"><Rich text={t.definition} /></dd>
               <dd className="mt-2 flex flex-wrap items-center gap-4 text-sm">
                 {t.source && (
                   <button className="mr-auto text-gray-500 hover:underline" onClick={() => openSource(t.source!)}>

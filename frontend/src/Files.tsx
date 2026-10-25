@@ -23,9 +23,10 @@ type Props = {
   upload: (folderId: number, items: Upload[]) => Promise<void>
   openFile: (file: FileItem) => void
   notify: (text: string) => void
+  openNotes: (file: { id: number; name: string }, slides: FileItem | null, slideFiles: FileItem[]) => void
 }
 
-export function Files({ tree, module, run, upload, openFile, notify }: Props) {
+export function Files({ tree, module, run, upload, openFile, notify, openNotes }: Props) {
   const [open, setOpen] = useState(new Set<number>())
   const { ask, dialog } = useDialog()
 
@@ -50,8 +51,40 @@ export function Files({ tree, module, run, upload, openFile, notify }: Props) {
   const moveTo = (kind: Kind, id: number, folderId: number) =>
     run(() => send('PATCH', `/${kind}s/${id}`, kind === 'file' ? { folder_id: folderId } : { parent_id: folderId }))
 
+  // Folien dieses Moduls, die neben der Mitschrift stehen können (neueste zuerst)
+  const slideFiles = descendants(module.id)
+    .flatMap((id) => files.get(id) ?? [])
+    .filter((f) => /\.(pdf|pptx?)$/i.test(f.name))
+    .sort((a, b) => b.id - a.id)
+
+  async function startNotes() {
+    const title = await ask({
+      title: 'Mitschreiben',
+      message: 'Die Mitschrift landet als Datei im Ordner „Notizen“. Wie soll sie heißen?',
+      input: `Mitschrift ${new Date().toLocaleDateString('de-DE')}`,
+      confirm: 'Weiter',
+    })
+    if (!title) return
+    let slides: FileItem | null = null
+    if (slideFiles.length) {
+      const pick = await ask({
+        title: 'Folien daneben zeigen?',
+        message: 'Félix zeigt die Folien links neben deiner Mitschrift. Mit „Folie“ fügst du einen Verweis auf die gerade sichtbare Folie ein.',
+        options: [...slideFiles.map((f) => ({ value: String(f.id), label: f.name })), { value: '', label: 'Ohne Folien' }],
+        confirm: "Los geht's",
+      })
+      if (pick === null) return
+      slides = slideFiles.find((f) => String(f.id) === pick) ?? null
+    }
+    await run(async () => {
+      const note = await send<{ id: number; name: string }>('POST', '/notes', { folder_id: module.id, title })
+      openNotes(note, slides, slideFiles)
+    })
+  }
+
   const actions: Actions = {
     openFile,
+    write: (file) => openNotes(file, null, slideFiles),
     retry: (file) => run(() => send('POST', `/files/${file.id}/retry`)),
     async makeCards(file) {
       const count = await ask({
@@ -117,6 +150,9 @@ export function Files({ tree, module, run, upload, openFile, notify }: Props) {
     <div className="min-h-full" onDragOver={(e) => e.preventDefault()} onDrop={(e) => actions.drop(module.id, e)}>
       <header className="mb-6 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-2xl font-semibold">{module.name}</h2>
+        <button className={button} onClick={startNotes}>
+          Mitschreiben
+        </button>
         <button className={button} onClick={() => actions.rename('folder', module)}>
           Umbenennen
         </button>

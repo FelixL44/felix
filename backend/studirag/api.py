@@ -99,6 +99,31 @@ def delete_file(file_id: int, request: Request, s: Store = Depends(store)):
     return {"ok": True}
 
 
+class NoteIn(BaseModel):
+    folder_id: int  # Modul (dann in dessen „Notizen“) oder Ordner
+    title: str
+
+
+class TextIn(BaseModel):
+    text: str = Field(max_length=2_000_000)
+    done: bool = False  # Mitschrift geschlossen: jetzt einlesen
+
+
+@router.post("/notes")
+def create_note(body: NoteIn, request: Request, s: Store = Depends(store)):
+    file_id = s.create_note(body.folder_id, body.title)
+    request.app.state.indexer.wake()
+    return {"id": file_id, "name": s.file(file_id)[0]["name"]}
+
+
+@router.put("/files/{file_id}/text")
+def save_text(file_id: int, body: TextIn, request: Request, s: Store = Depends(store)):
+    s.save_text(file_id, body.text, body.done)
+    if body.done:
+        request.app.state.indexer.wake()
+    return {"ok": True}
+
+
 @router.post("/files/{file_id}/retry")
 def retry(file_id: int, request: Request, s: Store = Depends(store)):
     row, _ = s.file(file_id)

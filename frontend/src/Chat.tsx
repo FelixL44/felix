@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { api, folderPaths, send, streamChat, type ChatRow, type Message, type Source, type Tree } from './api'
 import { CardEditor } from './Cards'
 import { useDialog } from './Dialog'
+import { Markdown } from './Markdown'
 import { Felix } from './Onboarding'
 
 type Props = {
@@ -305,7 +306,19 @@ function Answer({ message, onSource, onSaveCard }: { message: Message; onSource:
     )
   return (
     <div className="max-w-[90%]">
-      <div className="leading-relaxed">{format(message.content, sources, onSource)}</div>
+      <div className="leading-relaxed">
+        <Markdown
+          text={message.content}
+          cite={(n, key) => {
+            const source = sources.find((s) => s.n === n)
+            return source ? (
+              <Peekable key={key} source={source} onClick={() => onSource(source)} className="mx-0.5 align-super text-xs font-semibold text-blue-700 hover:underline">
+                [{n}]
+              </Peekable>
+            ) : null
+          }}
+        />
+      </div>
       {message.error && <p className="mt-2 text-red-700">Die Antwort wurde abgebrochen: {message.error}</p>}
       {cited.length > 0 && (
         <ul className="mt-3 space-y-0.5 border-l-2 border-gray-200 pl-3 text-sm">{cited.map(sourceButton)}</ul>
@@ -323,64 +336,6 @@ function Answer({ message, onSource, onSaveCard }: { message: Message; onSource:
       )}
     </div>
   )
-}
-
-type Block = { kind: 'p' | 'h' | 'ul' | 'ol'; lines: string[]; start?: number }
-
-/** Absätze, Aufzählungen (-, *, •, 1.) und Überschriften (#) ohne Markdown-Bibliothek; klappt auch mitten im Schreiben. */
-function blocks(text: string): Block[] {
-  const found: Block[] = []
-  for (const line of text.split('\n')) {
-    const item = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)/)
-    const heading = line.match(/^#{1,4}\s+(.*)/)
-    const last = found.at(-1)
-    if (item) {
-      const kind = item[1] ? 'ol' : 'ul'
-      if (last?.kind === kind) last.lines.push(item[2])
-      else found.push({ kind, lines: [item[2]], start: item[1] ? Number(item[1]) : undefined })
-    } else if (heading) found.push({ kind: 'h', lines: [heading[1]] })
-    else if (line.trim()) found.push({ kind: 'p', lines: [line] })
-  }
-  return found
-}
-
-function format(text: string, sources: Source[], onSource: (s: Source) => void): ReactNode[] {
-  const line = (l: string) => inline(l, sources, onSource)
-  return blocks(text).map((b, i) =>
-    b.kind === 'ul' ? (
-      <ul key={i} className="my-2 list-disc space-y-1 pl-6">
-        {b.lines.map((l, j) => (
-          <li key={j}>{line(l)}</li>
-        ))}
-      </ul>
-    ) : b.kind === 'ol' ? (
-      <ol key={i} start={b.start} className="my-2 list-decimal space-y-1 pl-6">
-        {b.lines.map((l, j) => (
-          <li key={j}>{line(l)}</li>
-        ))}
-      </ol>
-    ) : (
-      <p key={i} className={b.kind === 'h' ? 'mt-4 mb-1 font-semibold first:mt-0' : 'my-2 first:mt-0 last:mb-0'}>
-        {line(b.lines[0])}
-      </p>
-    ),
-  )
-}
-
-/** **fett** und klickbare Belege [n] mit Vorschau; alles andere bleibt Text. */
-function inline(text: string, sources: Source[], onSource: (s: Source) => void): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|\[\d+\])/g).map((part, i) => {
-    const bold = part.match(/^\*\*(.+)\*\*$/)
-    if (bold) return <strong key={i}>{bold[1]}</strong>
-    const source = sources.find((s) => part === `[${s.n}]`)
-    if (source)
-      return (
-        <Peekable key={i} source={source} onClick={() => onSource(source)} className="mx-0.5 align-super text-xs font-semibold text-blue-700 hover:underline">
-          [{source.n}]
-        </Peekable>
-      )
-    return part
-  })
 }
 
 /** Knopf zu einer Quelle; Maus darüber oder Tastatur-Fokus zeigt eine Vorschau der Fundstelle. */
