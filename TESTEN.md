@@ -36,7 +36,7 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 - [ ] **Frag mich ab**, **Freie Antwort**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
 - [ ] **Lernen → Glossar**: „Aus Datei sammeln“. Sind die Begriffe und Erklärungen brauchbar?
 - [ ] Eine Statistik-Frage im Chat (z. B. „Wie berechnet man die Varianz?“): Sehen Formeln wie Formeln aus?
-- [ ] **Dateien → Mitschreiben** mit Folien daneben: ein paar Stichpunkte, **fett**, eine Überschrift, **Folie**. Hinausklicken: sieht es gut aus? **Fertig**: ist die Datei unter „Notizen“, und findet der Chat danach den Inhalt?
+- [ ] **Dateien → Mitschreiben** mit Folien daneben: ein paar Stichpunkte, **fett**, eine Überschrift, **Folie**. Hinausklicken: sieht es gut aus? Klick auf „Folie …“: springen die Folien dorthin? **Fertig**: ist die Datei unter „Notizen“, und findet der Chat danach den Inhalt?
 
 ## 5. Rest
 - [ ] **Einstellungen → Verbindung testen**: Was steht da?
