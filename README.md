@@ -78,6 +78,14 @@ eine von vier Antworten und siehst sofort, ob sie stimmt. Bei **Freie Antwort** 
 **Richtig**, **Teilweise richtig** oder **Leider nicht richtig** (dauert auf älteren Laptops etwas). In beiden Fällen zeigt Félix,
 was in deinen Unterlagen steht, mit Quelle. Die nächste Frage bereitet Félix schon vor, während du antwortest.
 
+**Mitschreiben in der Vorlesung (Bereich „Dateien“)**
+- Im Modul auf **Mitschreiben**: Namen eingeben, auf Wunsch die Folien daneben wählen.
+- Schreib einfach los. **Fett**: ⌘B oder Knopf **B**. **Überschrift** und **• Punkt** über die Knöpfe; Enter setzt eine
+  Aufzählung fort, Enter auf einem leeren Punkt beendet sie. **Folie** fügt einen Verweis auf die gerade sichtbare Folie ein.
+- Klickst du hinaus, siehst du die Mitschrift schön dargestellt; ein Klick hinein, und du schreibst weiter.
+- Félix speichert von selbst. Mit **Fertig** liest er die Mitschrift ein: danach kennt der Chat sie, und unter „Lernen“
+  kannst du Karteikarten daraus erstellen. Die Mitschrift liegt als Datei im Ordner „Notizen“; **Bearbeiten** öffnet sie wieder.
+
 *Glossar:* Fachbegriffe mit kurzer Erklärung und Quelle, alphabetisch. **Aus Datei sammeln** lässt Félix die Begriffe einer
 Datei heraussuchen, **Neuer Begriff** legt selbst einen an. Über das Suchfeld findest du einen Begriff schnell wieder.
 
