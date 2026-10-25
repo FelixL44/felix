@@ -18,6 +18,7 @@ from send2trash import send2trash
 trash = send2trash  # in Tests ersetzt, damit der echte Papierkorb sauber bleibt
 
 DEFAULT_FOLDERS = ("Vorlesungsfolien", "Paper", "Notizen")
+INBOX = "Eingang"  # lose Dateien, bis sie einsortiert sind; liegt auf der Platte wie ein Modul neben den anderen
 FORBIDDEN = set('/\\:*?"<>|')  # auch Windows-verbotene Zeichen, damit der Ordner portabel bleibt
 # .doc/.ppt/.xls wandelt Docling selbst per LibreOffice um, falls installiert
 SEARCHABLE = {
@@ -97,6 +98,7 @@ class Store:
 
     def tree(self) -> dict:
         return {
+            "inbox": self.inbox_id(),
             "folders": [dict(r) for r in self.conn.execute("SELECT id, parent_id, name, chat_model FROM folders")],
             "files": [
                 dict(r) for r in self.conn.execute("SELECT id, folder_id, name, size, status, error FROM files")
@@ -138,6 +140,12 @@ class Store:
             (folder_id,),
         )
         return {r["id"] for r in rows}
+
+    def inbox_id(self, create: bool = False) -> int | None:
+        row = self.conn.execute("SELECT id FROM folders WHERE parent_id IS NULL AND name = ?", (INBOX,)).fetchone()
+        if row or not create:
+            return row and row["id"]
+        return self.create_folder(None, INBOX, defaults=False)
 
     def module_of(self, folder_id: int) -> int:
         self.folder(folder_id)

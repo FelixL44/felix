@@ -123,7 +123,7 @@ def test_delete_goes_to_trash(client, data_dir, tmp_path):
     assert (tmp_path / "papierkorb/a.txt").exists()
     assert client.delete(f"/api/folders/{mid}").status_code == 200
     assert (tmp_path / "papierkorb/Statistik II/Paper").is_dir()
-    assert tree(client) == {"folders": [], "files": []}
+    assert tree(client) == {"inbox": None, "folders": [], "files": []}
 
 
 def test_raw_inline_and_download(client):
