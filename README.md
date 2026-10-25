@@ -34,6 +34,8 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 - Links auf **+ Neues Modul**, z. B. „Entwicklungspsychologie“. Darin findest du schon die Ordner Vorlesungsfolien, Paper und Notizen.
 - Dateien oder ganze Ordner aus dem Finder **ins Fenster ziehen**. Auf einen Ordner gezogen, landen sie direkt dort.
 - Hast du schon einen fertigen Ordner pro Fach? Zieh ihn auf die **Modulliste links**, dann wird er ein neues Modul.
+- Einzelne Dateien, bei denen du nicht weißt wohin: einfach auf die Modulliste oder auf **Eingang** ziehen. Sobald Félix sie gelesen hat,
+  schlägt er Modul und Ordner vor; ein Klick sortiert sie ein.
 - Neue Dateien werden im Hintergrund gelesen. Unten links steht „Lese Dateien ein …“, bei den Dateien „wartet“ oder
   „wird gelesen“. Bei vielen oder langen Dateien kann das beim ersten Mal eine Weile dauern. Du kannst trotzdem weiterarbeiten.
 - „nicht durchsuchbar“ heißt: Die Datei ist gespeichert, aber ihr Inhalt fließt nicht in die Antworten ein (z. B. SPSS-Dateien).
