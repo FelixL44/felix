@@ -41,7 +41,8 @@ backend/studirag/   main.py (App, Middleware, Start), api.py (Routen), storage.p
                     settings.py (Einstellungen + Verbindungstest), chat.py (Chats, Prompt, Streaming),
                     cards.py (Karteikarten), glossary.py (Glossar), quiz.py („Frag mich ab“),
                     jobs.py (Hintergrundaufträge ans Modell + gemeinsame Helfer für Karten/Glossar),
-                    onboarding.py (Einrichtung in der App: Ollama-Status, Modelle laden mit Fortschritt)
+                    onboarding.py (Einrichtung in der App: Ollama-Status, Modelle laden mit Fortschritt),
+                    telemetry.py (anonyme Nutzungsdaten: Positivliste EVENTS, Tracker, Systeminfo)
 backend/tests/      pytest; conftest: Netzsperre für alle Tests, Papierkorb → Temp-Ordner, Fake-Embeddings, Docling im Testprozess
 testdata/           make_testdata.py erzeugt Beispiel-Unterlagen in allen Formaten (Ordner = Module zum Reinziehen),
                     dazu 4 PLOS-ONE-Paper (CC BY 4.0, siehe QUELLEN.md); questions.json = Fragen mit erwarteter Datei/Seite
@@ -162,6 +163,17 @@ Daten: `<Datenverzeichnis>/Module/<Modul>/<Ordner>/…` (normale Dateien), inter
 - **Denkmodelle** (Ollama-Capability „thinking“, z. B. qwen3:4b) schreiben ihre Gedanken auch mit `think: false` in die Antwort. Deshalb fragt `Ollama.thinks()` `/api/show` ab und sendet dann `think: true`; das Feld `message.thinking` wird verworfen. Der Verbindungstest warnt, dass solche Modelle langsam sind.
 - **Lehrbuch-Test** (OpenStax Psychology 2e, 755 Seiten, CC BY-NC-SA): mit allen Testdaten 2.244 Chunks, Einlesen + Bewertung ~6,5 min auf dem M5. 50/55 Fragen in den Top 5 (91 %), alle 13 Lehrbuchfragen gefunden; 2 „Fehltreffer“ waren gleichwertige Funde im Lehrbuch (Asch-Abweichler S. 428, Burger 2009 S. 431) → fair gezählt 52/55.
 - MacBook Air 2015 (i5-5250U, 4 GB, max. macOS 12): Aktuelles Ollama verlangt macOS 14 → läuft nicht; RAM reicht nicht (Einlesen allein ~2,4 GB + bge-m3 1,2 GB + System). Nicht unterstützt.
+
+### Nutzungsdaten (feat/nutzungsdaten, 25.10.2026)
+
+Für den Pilot (Schwester, Freundinnen) fünf Fragen: Kommt sie wieder? Welche Funktionen? Wo hakt es? Vertraut sie den Antworten? Lernt sie damit?
+
+- **Niemals Inhalte, im Code erzwungen**: `telemetry.EVENTS` ist eine Positivliste {Ereignis: {Feld: Prüfer}}. Prüfer erlauben nur Zahlen (`bool` zählt nicht als Zahl), Ja/Nein, Versionsnummern aus Ziffern und Punkten und Werte aus festen Listen (`choice`, unbekannte Modellnamen und Endungen → „andere“). Unbekannte Ereignisse, Felder und Texte werden beim Speichern verworfen. `test_no_field_can_hold_free_text` füttert jedes Feld mit Dateiname, Pfad und Name und prüft, dass nur feste Werte herauskommen; `test_real_use_stores_no_content` durchsucht nach echtem Gebrauch alle gespeicherten Ereignisse nach Inhaltswörtern. Fehler nur als fester Code (`ERROR`), nie als Meldung (die enthalten Pfade und Modellnamen); `error_code()` ordnet ProviderError über unsere eigenen festen Meldungstexte zu.
+- **Speicher**: Tabelle `events` (ts, session_id, name, props JSON, sent). `Tracker` (`app.state.track`) öffnet je Ereignis eine eigene Verbindung, Fehler beim Zählen stören die App nie. Oberfläche: `POST /api/events` über `track()` in api.ts; `GET /api/events` zeigt die letzten.
+- **Ereignisse und wo sie entstehen**: Backend `app_start` (Version aus pyproject, OS mac/windows + Version, Architektur, RAM, Modelle, Sitzungsnummer = `settings.sessions`, Anzahl Module/Dateien/Karten), `indexing_done` (je abgearbeiteter Warteschlange: Dateien, Seiten, Dauer, Fehler), `chat_answer` (ms bis erstes Wort, Gesamtzeit, Quellen, Belege [n] in der Antwort, Schnellmodus, nichts gefunden, Neustart, abgebrochen = Verbindung vorher getrennt, Fehler), `search` (Treffer), `cards_generated`/`glossary_generated` (Anzahl, Dauer), `card_draft` (Vorschlag übernommen/verworfen), `note_finished` (Zeichen, mit Folien, Folienverweise), `error`. Oberfläche: `view_opened` (Bereich, nicht während des Rundgangs), `files_added` (Anzahl, Endungen, MB, Ziel), `source_clicked` (Herkunft, Position), `card_reviewed` (Bewertung, Stufe vorher, Rundenende), `quiz_answered` (MC/frei, Ergebnis, Wartezeit auf die Frage, Bewertungszeit), `inbox_sorted`, Abstürze der Oberfläche als `error`. `answer_rated` ist schon erlaubt, gesetzt wird es in feat/feedback.
+- **Sitzung**: zufällige ID je App-Start. `session_end` (Dauer, besuchte Bereiche) beim Beenden; Dauer bis zur letzten Statusabfrage der Oberfläche (alle 2 s). Hart beendet (Terminal zu, Windows-Konsole) → beim nächsten Start nachgetragen mit dem letzten Ereignis als Ende (`close_open_sessions`).
+- **Abweichungen vom Wortlaut**: `search` hat kein Feld „geklickt“; ein Klick ist `source_clicked` mit Herkunft „suche“ und Position. Zusätzlich `view_opened` und `card_draft`.
+- **Grenzen**: RAM unter Windows per `GlobalMemoryStatusEx` (ctypes), nur auf macOS getestet; schlägt es fehl, fehlt das Feld. Die App-Version kommt aus `pyproject.toml` (0.1.0) und muss für Releases mitgezählt werden. Tests: 160/160 auf ARM und Intel (Rosetta).
 
 ### Eingang mit Sortiervorschlag (feat/eingang-sortieren, 25.10.2026)
 
