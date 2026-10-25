@@ -51,7 +51,8 @@ frontend/src/       App.tsx (Hülle: Seitenleiste, Suchfeld, Status-Polling, Ban
                     Chat.tsx, Cards.tsx (+ useJobs, fileOptions, CardEditor), Quiz.tsx, Glossary.tsx, Search.tsx,
                     Onboarding.tsx (Félix: Begrüßung, Einrichtung, Rundgang; Memojis in public/felix/),
                     Settings.tsx, Viewer.tsx (+ FileView), Dialog.tsx, api.ts, reward.ts (Töne, Konfetti),
-                    Markdown.tsx (gemeinsame Darstellung: Listen, Überschriften, fett, Formeln), Notes.tsx (Mitschreiben), Inbox.tsx (Eingang), index.css (Dunkelmodus-Palette)
+                    Markdown.tsx (gemeinsame Darstellung: Listen, Überschriften, fett, Formeln), Notes.tsx (Mitschreiben), Inbox.tsx (Eingang),
+                    Feedback.tsx (Félix fragt nach), index.css (Dunkelmodus-Palette)
 Tempotest.command   Tempotest zum Doppelklick (lädt qwen2.5:3b als Vergleich zu qwen2.5:7b); Ausgabezeile TEMPOTEST … zurückschicken lassen
 Einrichten.command  einmalige Einrichtung (Quarantäne entfernen, uv, uv sync --frozen --no-dev, studirag --setup), öffnet danach die App
 Einrichten.bat      dasselbe für Windows; start.bat/Einrichten.bat setzen PYTHONPATH (siehe Entscheidungen)
@@ -174,6 +175,12 @@ Für den Pilot (Schwester, Freundinnen) fünf Fragen: Kommt sie wieder? Welche F
 - **Sitzung**: zufällige ID je App-Start. `session_end` (Dauer, besuchte Bereiche) beim Beenden; Dauer bis zur letzten Statusabfrage der Oberfläche (alle 2 s). Hart beendet (Terminal zu, Windows-Konsole) → beim nächsten Start nachgetragen mit dem letzten Ereignis als Ende (`close_open_sessions`).
 - **Abweichungen vom Wortlaut**: `search` hat kein Feld „geklickt“; ein Klick ist `source_clicked` mit Herkunft „suche“ und Position. Zusätzlich `view_opened` und `card_draft`.
 - **Grenzen**: RAM unter Windows per `GlobalMemoryStatusEx` (ctypes), nur auf macOS getestet; schlägt es fehl, fehlt das Feld. Die App-Version kommt aus `pyproject.toml` (0.1.0) und muss für Releases mitgezählt werden. Tests: 160/160 auf ARM und Intel (Rosetta).
+
+### Feedback (feat/feedback, 25.10.2026)
+
+- **👍/👎 unter jeder fertigen Chat-Antwort** (`Rating` in Chat.tsx), bei 👎 Gründe: falsch, unvollständig, falsche Quelle, zu langsam, Sprache (oder überspringen). Nur als `answer_rated` mit Kategorie, ohne Antwort oder ID; auch ältere Antworten lassen sich bewerten.
+- **Félix fragt nach** (Feedback.tsx, Memoji): höchstens 1× pro Woche, ausgelöst nach einer geschafften Kartenrunde oder beim App-Start ab der 3. Sitzung. Ob und welche Frage, entscheidet `telemetry.feedback_question` über `POST /api/feedback/prompt` (in settings.py, weil api.py ↔ settings.py sonst zirkulär importieren); jede gestellte Frage zählt, auch bei „Jetzt nicht“. Abwechselnd „Was hat dir diese Woche am meisten geholfen?“ und „Was hat genervt?“, ab zwei Wochen nach dem ersten Start einmal „Wie enttäuscht wärst du, wenn es Félix nicht mehr gäbe?“ (sehr/etwas/gar nicht, Sean-Ellis-Frage). Nie beim Mitschreiben, in der Abfrage, während einer Antwort (Chat meldet `onBusy`) oder im Rundgang; die Frage wartet dann, bis es passt. Zustand in `settings` (`first_start`, `feedback_last`, `feedback_count`, `feedback_pmf_asked`, intern, nicht über die API änderbar).
+- **Freitext = einzige Ausnahme** von der Inhaltsregel (`telemetry.free_text`, max. 1.000 Zeichen, nur `feedback.text`; `test_only_feedback_text_is_free` hält das fest). Im Pop-up steht direkt darunter, dass der Text genau so mitgeschickt wird.
 
 ### Eingang mit Sortiervorschlag (feat/eingang-sortieren, 25.10.2026)
 
