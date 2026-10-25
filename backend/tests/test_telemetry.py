@@ -7,7 +7,7 @@ from conftest import upload
 
 from studirag import telemetry
 from studirag.db import connect
-from studirag.telemetry import EVENTS, clean
+from studirag.telemetry import EVENTS, WEEK, clean, feedback_question
 
 SECRET = "Lea Geheim VL05_Trauma.pdf /Users/lea/Uni"
 
@@ -32,6 +32,8 @@ def test_unknown_events_fields_and_values_are_dropped():
 def test_no_field_can_hold_free_text(name, field):
     """Jedes Feld: beliebiger Text wird verworfen oder auf einen festen Wert abgebildet, nie übernommen."""
     spec = EVENTS[name][field]
+    if getattr(spec, "free", False):
+        return  # Rückmeldefeld, siehe test_only_feedback_text_is_free
     fixed = getattr(spec, "values", None) or getattr(getattr(spec, "item", None), "values", set())  # Liste: ihre Einträge
     for value in (SECRET, [SECRET], "x" * 300, {"text": SECRET}):
         out = clean(name, {field: value}).get(field)
@@ -79,3 +81,30 @@ def test_session_end_on_shutdown(client):
 def test_system_info_has_ram_and_os():
     info = telemetry.system_info()
     assert clean("app_start", info) == info  # alles davon passt durch die Positivliste
+
+
+def test_only_feedback_text_is_free():
+    """Einzige Ausnahme: was sie selbst in Félix' Rückfrage schreibt."""
+    free = {(n, f) for n, fields in EVENTS.items() for f, spec in fields.items() if getattr(spec, "free", False)}
+    assert free == {("feedback", "text")}
+    assert clean("feedback", {"frage": "genervt", "text": "  Das Laden dauert  "}) == {"frage": "genervt", "text": "Das Laden dauert"}
+
+
+def test_felix_asks_at_most_weekly_after_a_round_or_from_the_third_session():
+    first = 1_800_000_000.0  # Unix-Zeit, Herbst 2027
+    s = {"feedback_last": 0.0, "feedback_count": 0, "feedback_pmf_asked": False, "first_start": first, "sessions": 2}
+    now = first + 3600
+    assert feedback_question(s, "start", now) is None  # erst ab der 3. Sitzung
+    assert feedback_question(s, "runde", now) == "geholfen"
+    assert feedback_question({**s, "sessions": 3}, "start", now) == "geholfen"
+    assert feedback_question({**s, "feedback_last": now - 3600}, "runde", now) is None  # diese Woche schon gefragt
+    assert feedback_question({**s, "feedback_count": 1}, "runde", now) == "genervt"
+    later = first + 2 * WEEK
+    assert feedback_question(s, "runde", later) == "enttaeuscht"
+    assert feedback_question({**s, "feedback_pmf_asked": True}, "runde", later) == "geholfen"
+
+
+def test_prompt_counts_as_asked(client):
+    assert client.post("/api/feedback/prompt", json={"trigger": "start"}).json() == {"question": None}  # 1. Sitzung
+    assert client.post("/api/feedback/prompt", json={"trigger": "runde"}).json() == {"question": "geholfen"}
+    assert client.post("/api/feedback/prompt", json={"trigger": "runde"}).json() == {"question": None}  # nächste Woche

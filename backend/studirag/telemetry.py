@@ -44,6 +44,14 @@ def _version(v):
     return v if isinstance(v, str) and re.fullmatch(r"\d{1,6}(\.\d{1,6}){0,3}", v) else DROP
 
 
+def free_text(v):
+    """Einzige Ausnahme von der Inhaltsregel: was sie selbst ins Rückmeldefeld von Félix schreibt (mit Hinweis)."""
+    return v.strip()[:1000] if isinstance(v, str) and v.strip() else DROP
+
+
+free_text.free = True
+
+
 def choice(*values: str, other: str | None = None) -> Callable:
     """Wert aus fester Liste; mit other werden unbekannte Werte zu other statt verworfen (z. B. eigene Modelle)."""
     allowed = set(values)
@@ -85,6 +93,9 @@ ERROR = choice(
     "modell_nicht_erreichbar", "modell_fehlt", "modell_fehler", "unerwartet",
     "aktion_fehlgeschlagen", "oberflaeche_absturz",
 )  # fmt: skip
+# Félix fragt nach: abwechselnd, nach zwei Wochen einmal die Frage „Wie enttäuscht wärst du …“ (sehr/etwas/gar nicht)
+FEEDBACK = ("geholfen", "genervt", "enttaeuscht")
+WEEK = 7 * 86400
 PLACE = choice("einlesen", "chat", "karten", "glossar", "abfrage", "einstellungen", "dateien", "oberflaeche", "sonst")
 
 EVENTS: dict[str, dict[str, Callable]] = {
@@ -117,6 +128,7 @@ EVENTS: dict[str, dict[str, Callable]] = {
     "note_finished": {"zeichen": _int, "mit_folien": _bool, "folienverweise": _int},
     "inbox_sorted": {"wahl": choice("vorschlag1", "vorschlag2", "anders", "alle"), "anzahl": _int},
     "error": {"code": ERROR, "ort": PLACE},
+    "feedback": {"frage": choice(*FEEDBACK), "antwort": choice("sehr", "etwas", "gar_nicht"), "text": free_text},
 }  # fmt: skip
 
 
@@ -193,6 +205,15 @@ def close_open_sessions(conn: sqlite3.Connection) -> None:
     with conn:
         for session, first, last in rows:
             _end(conn, session, first, last)
+
+
+def feedback_question(s: dict, trigger: str, now: float) -> str | None:
+    """Welche Frage Félix jetzt stellt, oder None: höchstens 1× pro Woche, nach einer Lernrunde oder ab der 3. Sitzung."""
+    if now - s["feedback_last"] < WEEK or (trigger == "start" and s["sessions"] < 3):
+        return None
+    if not s["feedback_pmf_asked"] and s["first_start"] and now - s["first_start"] >= 2 * WEEK:
+        return "enttaeuscht"
+    return FEEDBACK[s["feedback_count"] % 2]
 
 
 def system_info() -> dict:

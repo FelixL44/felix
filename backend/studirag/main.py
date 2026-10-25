@@ -46,7 +46,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
             app.state.index.purge(conn)
             close_open_sessions(conn)
             s = settings.load(conn)
-            settings.save(conn, {"sessions": s["sessions"] + 1})
+            settings.save(conn, {"sessions": s["sessions"] + 1, "first_start": s["first_start"] or time.time()})
             counts = conn.execute(
                 """SELECT (SELECT COUNT(*) FROM folders WHERE parent_id IS NULL AND name != ?),
                           (SELECT COUNT(*) FROM files), (SELECT COUNT(*) FROM cards WHERE status = 'active')""",
