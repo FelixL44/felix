@@ -217,7 +217,7 @@ class Store:
 
     # --- Dateien -------------------------------------------------------------
 
-    def save_upload(self, folder_id: int | None, rel_path: str, data: BinaryIO) -> int | None:
+    def save_upload(self, folder_id: int | None, rel_path: str, data: BinaryIO, status: str | None = None) -> int | None:
         """Speichert eine hochgeladene Datei; rel_path darf Unterordner enthalten (Ordner-Upload).
 
         folder_id=None: der oberste Ordner in rel_path wird zum Modul (ohne Standardordner,
@@ -252,16 +252,16 @@ class Store:
             name = self._free_name(folder_id, directory, name)
             stat = part.stat()
             with self.conn:
-                file_id = self._insert_file(folder_id, name, stat)
+                file_id = self._insert_file(folder_id, name, stat, status)
                 os.replace(part, directory / name)
         finally:
             part.unlink(missing_ok=True)
         return file_id
 
-    def _insert_file(self, folder_id: int, name: str, stat: os.stat_result) -> int:
+    def _insert_file(self, folder_id: int, name: str, stat: os.stat_result, status: str | None = None) -> int:
         return self.conn.execute(
             "INSERT INTO files (folder_id, name, size, mtime, status) VALUES (?, ?, ?, ?, ?)",
-            (folder_id, name, stat.st_size, stat.st_mtime, status_for(name)),
+            (folder_id, name, stat.st_size, stat.st_mtime, status or status_for(name)),
         ).lastrowid
 
     def _free_name(self, folder_id: int, directory: Path, name: str) -> str:
@@ -281,7 +281,8 @@ class Store:
         if self.folder(folder_id)["parent_id"] is None:
             notes = self.conn.execute("SELECT id FROM folders WHERE parent_id = ? AND name = 'Notizen'", (folder_id,)).fetchone()
             folder_id = notes["id"] if notes else folder_id
-        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(f"# {title}\n\n".encode()))
+        # Nicht gleich einlesen: nur die Überschrift ergäbe „Kein Text gefunden“ als Fehler; eingelesen wird bei „Fertig“
+        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(f"# {title}\n\n".encode()), status="done")
         assert file_id is not None  # nur versteckte Namen werden übersprungen, clean_name lässt keine zu
         return file_id
 

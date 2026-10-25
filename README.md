@@ -81,7 +81,8 @@ was in deinen Unterlagen steht, mit Quelle. Die nächste Frage bereitet Félix s
 **Mitschreiben in der Vorlesung (Bereich „Dateien“)**
 - Im Modul auf **Mitschreiben**: Namen eingeben, auf Wunsch die Folien daneben wählen.
 - Schreib einfach los. **Fett**: ⌘B oder Knopf **B**. **Überschrift** und **• Punkt** über die Knöpfe; Enter setzt eine
-  Aufzählung fort, Enter auf einem leeren Punkt beendet sie. **Folie** fügt einen Verweis auf die gerade sichtbare Folie ein.
+  Aufzählung fort, Enter auf einem leeren Punkt beendet sie. **Folie** fügt einen Verweis auf die gerade sichtbare Folie ein; in der Ansicht springt ein Klick darauf zur Folie.
+  Unter dem Titel merkt sich Félix, welche Folien dazugehören, und zeigt sie beim nächsten Öffnen wieder daneben.
 - Klickst du hinaus, siehst du die Mitschrift schön dargestellt; ein Klick hinein, und du schreibst weiter.
 - Félix speichert von selbst. Mit **Fertig** liest er die Mitschrift ein: danach kennt der Chat sie, und unter „Lernen“
   kannst du Karteikarten daraus erstellen. Die Mitschrift liegt als Datei im Ordner „Notizen“; **Bearbeiten** öffnet sie wieder.
