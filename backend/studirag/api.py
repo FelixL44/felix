@@ -1,3 +1,6 @@
+import json
+import re
+import time
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -137,6 +140,10 @@ def save_text(file_id: int, body: TextIn, request: Request, s: Store = Depends(s
     s.save_text(file_id, body.text, body.done)
     if body.done:
         request.app.state.indexer.wake()
+        request.app.state.track(
+            "note_finished", zeichen=len(body.text), mit_folien=bool(re.search(r"^Folien: ", body.text, re.M)),
+            folienverweise=len(re.findall(r"\(Folie \d+\)", body.text)),
+        )  # fmt: skip
     return {"ok": True}
 
 
@@ -183,9 +190,30 @@ def rescan(request: Request, s: Store = Depends(store)):
 def status(request: Request, s: Store = Depends(store)):
     """Fortschritt der Indexierung; problem ist ein globales Hindernis wie „Ollama läuft nicht“."""
     counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
+    request.app.state.track.last_active = time.time()  # die Oberfläche fragt alle 2 s: so lange ist das Fenster offen
     return {"counts": counts, "problem": request.app.state.indexer.problem}
 
 
 @router.post("/search")
 def search(body: SearchIn, request: Request, s: Store = Depends(store)):
-    return hybrid_search(s, request.app.state.index, request.app.state.embed, body.query, body.folder_id, body.k)
+    hits = hybrid_search(s, request.app.state.index, request.app.state.embed, body.query, body.folder_id, body.k)
+    request.app.state.track("search", treffer=len(hits))
+    return hits
+
+
+class EventIn(BaseModel):
+    name: str
+    props: dict = {}
+
+
+@router.post("/events")
+def event(body: EventIn, request: Request):
+    """Nutzungsdaten aus der Oberfläche; was nicht in telemetry.EVENTS steht, wird verworfen."""
+    return {"ok": request.app.state.track(body.name, **body.props)}
+
+
+@router.get("/events")
+def events(limit: int = 50, s: Store = Depends(store)):
+    """Die letzten gespeicherten Ereignisse, damit sie selbst sehen kann, was gezählt wird."""
+    rows = s.conn.execute("SELECT ts, name, props, sent FROM events ORDER BY id DESC LIMIT ?", (min(limit, 500),))
+    return [{"ts": r["ts"], "name": r["name"], "props": json.loads(r["props"]), "sent": bool(r["sent"])} for r in rows]

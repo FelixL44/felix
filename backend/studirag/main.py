@@ -20,7 +20,8 @@ from .db import connect, migrate
 from .indexing import Indexer, setup_models
 from .providers import ProviderError, ollama_embed
 from .search import Index
-from .storage import Store, UserError
+from .storage import INBOX, Store, UserError
+from .telemetry import Tracker, close_open_sessions, error_code, system_info
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("STUDIRAG_PORT", 8765))
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -43,16 +44,31 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
             migrate(conn)
             Store(conn, app.state.modules_dir).reconcile()
             app.state.index.purge(conn)
+            close_open_sessions(conn)
+            s = settings.load(conn)
+            settings.save(conn, {"sessions": s["sessions"] + 1})
+            counts = conn.execute(
+                """SELECT (SELECT COUNT(*) FROM folders WHERE parent_id IS NULL AND name != ?),
+                          (SELECT COUNT(*) FROM files), (SELECT COUNT(*) FROM cards WHERE status = 'active')""",
+                (INBOX,),
+            ).fetchone()
         finally:
             conn.close()
+        app.state.track(
+            "app_start", **system_info(), chat_modell=s["chat_model"], lern_modell=s["cards_model"],
+            such_modell=s["embed_model"], anbieter=s["provider"], schnellmodus=s["fast_mode"],
+            sitzung_nr=s["sessions"] + 1, module=counts[0], dateien=counts[1], karten=counts[2],
+        )  # fmt: skip
         indexer = Indexer(
-            app.state.db_path, app.state.modules_dir, app.state.cache_dir, app.state.index, app.state.embed, executor
-        )
+            app.state.db_path, app.state.modules_dir, app.state.cache_dir, app.state.index, app.state.embed, executor,
+            app.state.track,
+        )  # fmt: skip
         app.state.indexer = indexer
         if start_worker:
             indexer.start()
         yield
         indexer.stop()
+        app.state.track.end_session()
 
     app = FastAPI(title="Félix.", lifespan=lifespan)
     app.state.modules_dir = data_dir / "Module"
@@ -60,6 +76,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     app.state.cache_dir = internal / "cache"  # Docling-Ergebnisse je Datei-Hash
     app.state.pull = {"running": False, "model": None, "completed": 0, "total": 0, "error": None}  # Modelle laden
     app.state.jobs = {}  # Aufträge ans Modell (Karten, Glossar); nur im Speicher, Ergebnisse liegen in SQLite
+    app.state.track = Tracker(app.state.db_path)  # anonyme Nutzungsdaten, siehe telemetry.py
 
     def embed_with_settings(texts: list[str]) -> list[list[float]]:
         conn = connect(app.state.db_path)  # Einstellungen bei jedem Aufruf frisch: Wechsel greift sofort
@@ -77,6 +94,8 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
 
     @app.exception_handler(ProviderError)
     async def provider_error(request: Request, exc: ProviderError):
+        place = {"quiz": "abfrage", "cards": "karten", "glossary": "glossar", "settings": "einstellungen"}
+        app.state.track("error", code=error_code(exc), ort=place.get(request.url.path.split("/")[2], "sonst"))
         return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.middleware("http")

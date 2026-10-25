@@ -5,6 +5,8 @@ jede Quelle bringt ihr fertiges Label „Datei, S. x“ mit, das die Oberfläche
 """
 
 import json
+import re
+import time
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
@@ -21,6 +23,7 @@ from .providers import FOREIGN_SCRIPT, ProviderError, get_provider, warm_up
 from .search import label, search
 from .settings import load
 from .storage import NotFound, Store, UserError
+from .telemetry import error_code
 
 router = APIRouter(prefix="/api")
 
@@ -165,7 +168,8 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     else:
         start = partial(iter, [f"{NOTHING_FOUND} In diesem Bereich gibt es noch keine durchsuchbaren Dateien."])
     question = (chat_id, body.content, chat["title"] == NEW_TITLE)
-    return StreamingResponse(_stream(request.app.state.db_path, question, sources, start), media_type="application/x-ndjson")
+    track = partial(request.app.state.track, schnellmodus=settings["fast_mode"])
+    return StreamingResponse(_stream(request.app.state.db_path, question, sources, start, track), media_type="application/x-ndjson")
 
 
 def _chat_model(s: Store, settings: dict, module_id: int | None) -> str:
@@ -205,7 +209,11 @@ def _execute(db_path: Path, sql: str, args: tuple) -> int | None:
 
 
 def _stream(
-    db_path: Path, question: tuple[int, str, bool], sources: list[dict], start: Callable[[], Iterator[str]]
+    db_path: Path,
+    question: tuple[int, str, bool],
+    sources: list[dict],
+    start: Callable[[], Iterator[str]],
+    track: Callable[..., object] = lambda *a, **k: None,
 ) -> Iterator[str]:
     """Erst die gefundenen Stellen (sofort), dann die Antwort.
 
@@ -216,6 +224,8 @@ def _stream(
     answer: list[str] = []
     tokens = None
     saved = asked = False
+    began, first = time.monotonic(), None
+    outcome = {"neustart": False, "fehler": False, "abgebrochen": True}  # abgebrochen, bis done oder error kommt
 
     def save(suffix: str = "") -> int | None:
         nonlocal saved
@@ -241,20 +251,32 @@ def _stream(
                     _execute(db_path, "INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)", (chat_id, content))
                     if retitle:
                         _execute(db_path, "UPDATE chats SET title = ? WHERE id = ?", (content[:80], chat_id))
+                if first is None:
+                    first = time.monotonic()
                 answer.append(text)
                 yield _line(type="token", text=text)
             else:
                 break
             _close(tokens)
             answer.clear()
+            outcome["neustart"] = True
             yield _line(type="restart")
+        outcome["abgebrochen"] = False
         yield _line(type="done", message_id=save())
     except ProviderError as e:
+        outcome.update(fehler=True, abgebrochen=False)
+        track("error", code=error_code(e), ort="chat")
         save(f"\n\n(Antwort abgebrochen: {e})")
         yield _line(type="error", detail=str(e))
     finally:
         save()  # Browser hat die Verbindung getrennt: Bisheriges trotzdem behalten
         _close(tokens)  # beendet auch die Anfrage an das Modell
+        text = "".join(answer)
+        track(
+            "chat_answer", **outcome, quellen=len(sources), belege=len(set(re.findall(r"\[(\d+)\]", text))),
+            nichts_gefunden=text.startswith(NOTHING_FOUND), gesamt_ms=round((time.monotonic() - began) * 1000),
+            erstes_wort_ms=round((first - began) * 1000) if first else None,
+        )  # fmt: skip
 
 
 def _close(tokens) -> None:

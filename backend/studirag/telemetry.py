@@ -1,0 +1,238 @@
+"""Anonyme Nutzungsdaten für den Pilot: wie oft, welche Funktionen, wo es hakt. Niemals Inhalte.
+
+Jedes Ereignis und jedes Feld steht in EVENTS mit seinem erlaubten Typ. Erlaubt sind nur Zahlen, Ja/Nein und Werte
+aus festen Listen; alles andere (unbekannte Ereignisse, Felder, Texte) wird beim Speichern verworfen. So kann kein
+Dateiname, Pfad, Chat-Text oder Name der Nutzerin hineingeraten, auch nicht aus Versehen an einer neuen Stelle.
+"""
+
+import json
+import logging
+import math
+import os
+import platform
+import re
+import sqlite3
+import sys
+import time
+import uuid
+from collections.abc import Callable
+from importlib.metadata import version
+from pathlib import Path
+
+from .db import connect
+from .storage import SEARCHABLE
+
+log = logging.getLogger("studirag.telemetry")
+DROP = object()  # Wert passt nicht: Feld weglassen
+
+
+def _int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else DROP
+
+
+def _float(v):
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return round(float(v), 1) if ok else DROP
+
+
+def _bool(v):
+    return v if isinstance(v, bool) else DROP
+
+
+def _version(v):
+    """Nur Ziffern und Punkte (App-, macOS-, Windows-Version)."""
+    return v if isinstance(v, str) and re.fullmatch(r"\d{1,6}(\.\d{1,6}){0,3}", v) else DROP
+
+
+def choice(*values: str, other: str | None = None) -> Callable:
+    """Wert aus fester Liste; mit other werden unbekannte Werte zu other statt verworfen (z. B. eigene Modelle)."""
+    allowed = set(values)
+
+    def clean(v):
+        if not isinstance(v, str):
+            return DROP
+        v = v.strip().lower()
+        return v if v in allowed else (other or DROP)
+
+    clean.values = allowed | ({other} if other else set())  # für Tests: alle möglichen Texte
+    return clean
+
+
+def list_of(item: Callable) -> Callable:
+    def clean(v):
+        if not isinstance(v, list):
+            return DROP
+        return sorted({c for c in map(item, v) if c is not DROP})
+
+    clean.item = item
+    return clean
+
+
+MODELS = ("qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen3:4b", "llama3.1:8b", "llama3.2:3b", "bge-m3")
+_model_choice = choice(*MODELS, other="andere")
+
+
+def _model(v):
+    return _model_choice(v.removesuffix(":latest")) if isinstance(v, str) else DROP
+
+
+_model.values = _model_choice.values
+AREA = choice("dateien", "chat", "lernen", "karten", "abfrage", "glossar", "einstellungen", "suche", "eingang", "mitschreiben")
+EXTENSION = choice(*(e.lstrip(".") for e in SEARCHABLE), "sav", "csv", "zip", other="andere")
+ERROR = choice(
+    "einlesen_datei_fehlt", "einlesen_lesefehler", "einlesen_absturz", "einlesen_unerwartet",
+    "ollama_aus", "lesemodelle_fehlen",
+    "modell_nicht_erreichbar", "modell_fehlt", "modell_fehler", "unerwartet",
+    "aktion_fehlgeschlagen", "oberflaeche_absturz",
+)  # fmt: skip
+PLACE = choice("einlesen", "chat", "karten", "glossar", "abfrage", "einstellungen", "dateien", "oberflaeche", "sonst")
+
+EVENTS: dict[str, dict[str, Callable]] = {
+    "app_start": {
+        "version": _version, "os": choice("mac", "windows", "linux"), "os_version": _version,
+        "arch": choice("arm64", "x86_64", other="andere"), "ram_gb": _int,
+        "chat_modell": _model, "lern_modell": _model, "such_modell": _model,
+        "anbieter": choice("ollama", "openai"), "schnellmodus": _bool, "sitzung_nr": _int,
+        "module": _int, "dateien": _int, "karten": _int,
+    },
+    "session_end": {"dauer_min": _float, "bereiche": list_of(AREA)},
+    "view_opened": {"bereich": AREA},
+    "files_added": {"anzahl": _int, "endungen": list_of(EXTENSION), "mb": _float, "ziel": choice("modul", "eingang", "neues_modul")},
+    "indexing_done": {"dateien": _int, "seiten": _int, "dauer_s": _float, "fehler": _int},
+    "chat_answer": {
+        "erstes_wort_ms": _int, "gesamt_ms": _int, "quellen": _int, "belege": _int, "schnellmodus": _bool,
+        "nichts_gefunden": _bool, "neustart": _bool, "abgebrochen": _bool, "fehler": _bool,
+    },
+    "source_clicked": {"herkunft": choice("chat", "suche", "karte", "glossar", "abfrage"), "position": _int},
+    "answer_rated": {"bewertung": choice("up", "down"), "grund": choice("falsch", "unvollstaendig", "falsche_quelle", "zu_langsam", "sprache")},
+    "search": {"treffer": _int},
+    "cards_generated": {"vorgeschlagen": _int, "gewuenscht": _int, "dauer_s": _float},
+    "card_draft": {"aktion": choice("uebernommen", "verworfen")},
+    "card_reviewed": {"bewertung": choice("gut", "weniger_gut", "verworfen"), "stufe": _int, "rundenende": _bool},
+    "quiz_answered": {
+        "art": choice("mc", "frei"), "ergebnis": choice("richtig", "teilweise", "falsch", "weiss_nicht"),
+        "wartezeit_s": _float, "bewertung_s": _float,
+    },
+    "glossary_generated": {"anzahl": _int, "dauer_s": _float},
+    "note_finished": {"zeichen": _int, "mit_folien": _bool, "folienverweise": _int},
+    "inbox_sorted": {"wahl": choice("vorschlag1", "vorschlag2", "anders", "alle"), "anzahl": _int},
+    "error": {"code": ERROR, "ort": PLACE},
+}  # fmt: skip
+
+
+def clean(name: str, props: dict) -> dict | None:
+    """Nur erlaubte Felder mit erlaubten Werten; None = unbekanntes Ereignis."""
+    fields = EVENTS.get(name)
+    if fields is None:
+        return None
+    out = {}
+    for key, value in props.items():
+        if key in fields and value is not None and (v := fields[key](value)) is not DROP:
+            out[key] = v
+    return out
+
+
+class Tracker:
+    """Speichert Ereignisse lokal (Tabelle events). Fehler hier stören die App nie."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        self.session = uuid.uuid4().hex
+        self.started = self.last_active = time.time()
+
+    def __call__(self, name: str, **props) -> bool:
+        data = clean(name, props)
+        if data is None:
+            log.warning("Unbekanntes Ereignis verworfen: %s", name)
+            return False
+        try:
+            conn = connect(self.db_path)
+            try:
+                with conn:
+                    _insert(conn, time.time(), self.session, name, data)
+            finally:
+                conn.close()
+            return True
+        except Exception:
+            log.exception("Ereignis %s nicht gespeichert", name)
+            return False
+
+    def end_session(self) -> None:
+        """Beim Beenden: Dauer bis zur letzten Statusabfrage der Oberfläche (dann war das Fenster noch offen)."""
+        try:
+            conn = connect(self.db_path)
+            try:
+                with conn:
+                    _end(conn, self.session, self.started, self.last_active)
+            finally:
+                conn.close()
+        except Exception:
+            log.exception("Sitzungsende nicht gespeichert")
+
+
+def _insert(conn: sqlite3.Connection, ts: float, session: str, name: str, data: dict) -> None:
+    conn.execute(
+        "INSERT INTO events (ts, session_id, name, props) VALUES (?, ?, ?, ?)", (ts, session, name, json.dumps(data))
+    )
+
+
+def _end(conn: sqlite3.Connection, session: str, started: float, until: float) -> None:
+    areas = [json.loads(r[0]).get("bereich") for r in conn.execute(
+        "SELECT props FROM events WHERE session_id = ? AND name = 'view_opened'", (session,)
+    )]  # fmt: skip
+    data = clean("session_end", {"dauer_min": (until - started) / 60, "bereiche": areas})
+    _insert(conn, until, session, "session_end", data)
+
+
+def close_open_sessions(conn: sqlite3.Connection) -> None:
+    """Sitzungen ohne Ende (App hart beendet, z. B. Terminal geschlossen): Ende = letztes Ereignis."""
+    rows = conn.execute(
+        """SELECT session_id, MIN(ts), MAX(ts) FROM events GROUP BY session_id
+           HAVING SUM(name = 'session_end') = 0"""
+    ).fetchall()
+    with conn:
+        for session, first, last in rows:
+            _end(conn, session, first, last)
+
+
+def system_info() -> dict:
+    """Betriebssystem, Prozessor und Arbeitsspeicher, auf macOS und Windows."""
+    if sys.platform == "darwin":
+        os_name, os_version = "mac", platform.mac_ver()[0]
+    elif sys.platform == "win32":
+        os_name, os_version = "windows", platform.version()  # z. B. 10.0.26100; ab Build 22000 ist es Windows 11
+    else:
+        os_name, os_version = "linux", platform.release()
+    machine = platform.machine().lower()
+    arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x86_64", "amd64": "x86_64"}.get(machine, machine)
+    return {"version": version("studirag"), "os": os_name, "os_version": os_version, "arch": arch, "ram_gb": _ram_gb()}
+
+
+def _ram_gb() -> int | None:
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in ("total", "avail", "page", "avail_page", "virtual", "avail_virtual", "ext")
+                ]
+
+            status = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+            total = status.total
+        else:
+            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        return round(total / 2**30) or None
+    except Exception:
+        return None
+
+
+def error_code(exc: Exception) -> str:
+    """Fester Code statt Meldung (Meldungen können Pfade und Modellnamen enthalten)."""
+    text = str(exc)
+    if "nicht erreichbar" in text:
+        return "modell_nicht_erreichbar"
+    if "nicht installiert" in text or "nicht gefunden" in text:
+        return "modell_fehlt"
+    return "modell_fehler"
