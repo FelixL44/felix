@@ -16,7 +16,8 @@ def test_note_is_saved_while_typing_and_only_read_in_when_done(client, data_dir)
     note = r.json()
     path = data_dir / "Module/Statistik/Notizen/VL05 Mitschrift.md"
     assert note["name"] == "VL05 Mitschrift.md" and path.read_text() == "# VL05 Mitschrift\n\n"
-    client.app.state.indexer.drain()
+    # noch nicht einlesen: nur die Überschrift wäre „Kein Text gefunden“ (Fehler direkt nach dem Anlegen)
+    assert status(client, "VL05 Mitschrift.md") == "done" and client.app.state.indexer.drain() == 0
 
     typing = client.put(f"/api/files/{note['id']}/text", json={"text": "# VL05\n\n- **ANOVA** vergleicht Mittelwerte"})
     assert typing.status_code == 200 and path.read_text().startswith("# VL05\n\n- **ANOVA**")

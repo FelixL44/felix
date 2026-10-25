@@ -110,9 +110,8 @@ class TextIn(BaseModel):
 
 
 @router.post("/notes")
-def create_note(body: NoteIn, request: Request, s: Store = Depends(store)):
+def create_note(body: NoteIn, s: Store = Depends(store)):
     file_id = s.create_note(body.folder_id, body.title)
-    request.app.state.indexer.wake()
     return {"id": file_id, "name": s.file(file_id)[0]["name"]}
 
 
