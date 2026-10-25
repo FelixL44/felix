@@ -255,6 +255,7 @@ def test_deleting_a_module_deletes_its_chats(c):
     assert c.get(f"/api/chats/{chat_id}").status_code == 404
 
 
+@pytest.mark.usefixtures("telemetry_on")
 def test_every_answer_is_counted_without_its_text(c, llm):
     """Nutzungsdaten: Wartezeit, Belege, Neustart, Fehler; Frage und Antwort bleiben draußen."""
     chat_id = new_chat(c)["id"]

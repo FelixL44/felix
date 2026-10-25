@@ -61,6 +61,19 @@ def data_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def telemetry_on(data_dir):
+    """Nutzungsstatistik schon vor dem Start erlaubt (sonst zählt Félix nichts, auch nicht app_start)."""
+    from studirag import settings
+    from studirag.db import connect, migrate
+
+    (data_dir / ".studirag").mkdir(parents=True)
+    conn = connect(data_dir / ".studirag/studirag.db")
+    migrate(conn)
+    settings.save(conn, {"telemetry": True})
+    conn.close()
+
+
+@pytest.fixture
 def client(data_dir):
     """App ohne Hintergrund-Thread; Tests rufen app.state.indexer.drain() selbst auf."""
     app = create_app(data_dir, embed=fake_embed, executor=InlineExecutor(), start_worker=False)

@@ -38,6 +38,8 @@ DEFAULTS = {
     "feedback_last": 0.0,  # wann Félix zuletzt nach Rückmeldung gefragt hat (intern, höchstens 1× pro Woche)
     "feedback_count": 0,  # wie oft (intern; die Fragen wechseln sich ab)
     "feedback_pmf_asked": False,  # „Wie enttäuscht wärst du …“ schon gefragt (intern)
+    "telemetry": None,  # anonyme Nutzungsstatistik: None = noch nicht gefragt, True/False = ihre Wahl (Standard aus)
+    "install_id": "",  # zufällig, beim ersten Senden erzeugt (intern)
 }
 
 router = APIRouter(prefix="/api")
@@ -87,6 +89,7 @@ class SettingsIn(BaseModel):
     sound: str | None = Field(default=None, pattern="^(pling|glocke|marimba|retro|off)$")
     user_name: str | None = Field(default=None, max_length=40)
     onboarded: bool | None = None
+    telemetry: bool | None = None
     confirm_reindex: bool = False  # Wechsel des Embedding-Modells bewusst bestätigen
 
 
@@ -116,6 +119,9 @@ def put_settings(body: SettingsIn, request: Request, s: Store = Depends(store)):
             "Das läuft im Hintergrund, kann aber dauern. Bitte bestätigen."
         )
     save(s.conn, changes)
+    if changes.get("telemetry") is False:  # abgeschaltet: was noch nicht gesendet ist, wird es auch nie
+        with s.conn:
+            s.conn.execute("DELETE FROM events WHERE sent = 0")
     if new_embed:
         request.app.state.indexer.reindex_all()
     return public(load(s.conn), request)
@@ -197,6 +203,8 @@ def feedback_prompt(body: PromptIn, s: Store = Depends(store)):
     current = load(s.conn)
     now = time.time()
     question = feedback_question(current, body.trigger, now)
+    if question and current["telemetry"] is not True:
+        question = None  # ohne Statistik käme ihre Antwort nirgends an
     if question:
         save(s.conn, {
             "feedback_last": now, "feedback_count": current["feedback_count"] + (question != "enttaeuscht"),

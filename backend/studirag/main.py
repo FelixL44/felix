@@ -21,7 +21,7 @@ from .indexing import Indexer, setup_models
 from .providers import ProviderError, ollama_embed
 from .search import Index
 from .storage import INBOX, Store, UserError
-from .telemetry import Tracker, close_open_sessions, error_code, system_info
+from .telemetry import Sender, Tracker, close_open_sessions, error_code, system_info
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("STUDIRAG_PORT", 8765))
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -64,10 +64,13 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
             app.state.track,
         )  # fmt: skip
         app.state.indexer = indexer
+        app.state.sender = Sender(app.state.db_path)
         if start_worker:
             indexer.start()
+            app.state.sender.start()  # sendet nur mit Zustimmung
         yield
         indexer.stop()
+        app.state.sender.stop()
         app.state.track.end_session()
 
     app = FastAPI(title="Félix.", lifespan=lifespan)
