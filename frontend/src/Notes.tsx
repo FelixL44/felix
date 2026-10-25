@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { rawUrl, send, type FileItem } from './api'
+import { rawUrl, send, track, type FileItem } from './api'
 import { Markdown } from './Markdown'
 import { FileView } from './Viewer'
 
@@ -38,6 +38,7 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
 
   useEffect(() => {
     if (!ref.current?.open) ref.current?.showModal() // StrictMode ruft Effekte doppelt auf
+    track('view_opened', { bereich: 'mitschreiben' })
   }, [])
   useEffect(() => {
     fetch(rawUrl(file.id))

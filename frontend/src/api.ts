@@ -89,6 +89,12 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
 export const send = <T = unknown>(method: string, path: string, body?: object) =>
   api<T>(path, { method, body: body && JSON.stringify(body) })
 
+/** Anonyme Nutzungsdaten: nur Zahlen und Werte aus festen Listen. Das Backend verwirft alles andere
+ *  (telemetry.EVENTS); Fehler beim Zählen stören nie. */
+export function track(name: string, props: Record<string, string | number | boolean | string[] | undefined> = {}) {
+  send('POST', '/events', { name, props }).catch(() => {})
+}
+
 export const rawUrl = (id: number, download = false) => `/api/files/${id}/raw${download ? '?download=1' : ''}`
 
 /** Antwort im Chat als Strom von Ereignissen (eine JSON-Zeile je Ereignis). */

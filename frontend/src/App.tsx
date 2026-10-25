@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, byName, filesFromDrop, quoteOf, send, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, quoteOf, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
 import { Cards } from './Cards'
 import { Chat } from './Chat'
 import { useDialog } from './Dialog'
@@ -22,6 +22,11 @@ const VIEWS: [View, string, string][] = [
   ['settings', '⚙︎', 'Einstellungen'],
 ]
 export type LearnTab = 'cards' | 'quiz' | 'glossary'
+// Bereichsnamen der Nutzungsdaten (telemetry.AREA)
+const AREAS: Record<View | LearnTab, string> = {
+  files: 'dateien', chat: 'chat', learn: 'lernen', settings: 'einstellungen', search: 'suche', inbox: 'eingang',
+  cards: 'karten', quiz: 'abfrage', glossary: 'glossar',
+}  // prettier-ignore
 const LEARN_TABS: [LearnTab, string][] = [
   ['cards', 'Karteikarten'],
   ['quiz', 'Frag mich ab'],
@@ -89,6 +94,22 @@ export default function App() {
     return () => clearInterval(timer)
   }, [load])
 
+  // Welche Bereiche sie nutzt; der Rundgang zählt nicht mit
+  useEffect(() => {
+    if (!onboarding) track('view_opened', { bereich: AREAS[view === 'learn' ? learnTab : view] })
+  }, [view, learnTab, onboarding])
+
+  // Abstürze der Oberfläche nur als Code (die Meldungen können Inhalte enthalten)
+  useEffect(() => {
+    const crashed = () => track('error', { code: 'oberflaeche_absturz', ort: 'oberflaeche' })
+    window.addEventListener('error', crashed)
+    window.addEventListener('unhandledrejection', crashed)
+    return () => {
+      window.removeEventListener('error', crashed)
+      window.removeEventListener('unhandledrejection', crashed)
+    }
+  }, [])
+
   // Modelle vorladen, sobald Chat oder Lernen offen ist: das erste Laden kostet sonst bis zu einer Minute
   useEffect(() => {
     if (view === 'chat' || view === 'learn') send('POST', '/warmup', { folder_id: moduleId, learn: view === 'learn' }).catch(() => {})
@@ -104,12 +125,15 @@ export default function App() {
       await action()
     } catch (e) {
       setError((e as Error).message)
+      track('error', { code: 'aktion_fehlgeschlagen', ort: view === 'files' || view === 'inbox' ? 'dateien' : 'sonst' })
     }
     await load().catch(() => {})
   }
 
-  async function upload(folderId: number | null, items: Upload[]) {
+  async function upload(folderId: number | null, items: Upload[], ziel: 'modul' | 'eingang' | 'neues_modul' = 'modul') {
     if (!items.length) return
+    const endungen = items.map((i) => i.path.split('.').at(-1)!.toLowerCase()) // nur die Endung, nie der Name
+    track('files_added', { anzahl: items.length, endungen, mb: items.reduce((n, i) => n + i.file.size, 0) / 2 ** 20, ziel })
     setBusy(`Lade hoch … 0 von ${items.length}`)
     await run(() => uploadAll(folderId, items, (done) => setBusy(`Lade hoch … ${done} von ${items.length}`)))
     setBusy(null)
@@ -125,7 +149,7 @@ export default function App() {
     if (!items.length) return
     const inbox = await send<{ id: number }>('POST', '/inbox').catch((e: Error) => (setError(e.message), null))
     if (!inbox) return
-    await upload(inbox.id, items.map((i) => ({ ...i, path: i.path.split('/').at(-1)! })))
+    await upload(inbox.id, items.map((i) => ({ ...i, path: i.path.split('/').at(-1)! })), 'eingang')
     setView('inbox')
   }
 
@@ -135,7 +159,7 @@ export default function App() {
     filesFromDrop(e.dataTransfer).then(async (dropped) => {
       const items = dropped.filter((i) => i.path.includes('/')) // Dateien in Ordnern: der Ordner wird das Modul
       await toInbox(dropped.filter((i) => !i.path.includes('/')))
-      if (items.length) await upload(null, items)
+      if (items.length) await upload(null, items, 'neues_modul')
       if (!items.length) return
       const name = items[0].path.split('/')[0]
       const created = (await load()).folders.find((f) => f.parent_id === null && f.name === name)
@@ -148,8 +172,10 @@ export default function App() {
 
   const name = settings?.user_name ?? ''
   // Mit Text der Fundstelle (Chat, Suche) markiert der Viewer die Stelle; Karten und Glossar kennen nur die Seite
-  const openSource = (s: CardSource & { text?: string }) =>
+  const openSource = (s: CardSource & { text?: string }, herkunft: string, position?: number) => {
+    track('source_clicked', { herkunft, position })
     setViewing({ file: { id: s.file_id, name: s.file }, page: s.page, quote: s.text ? quoteOf(s.text) : undefined })
+  }
   const counts = status?.counts ?? {}
   const working = (counts.pending ?? 0) + (counts.processing ?? 0)
   const selected = view === 'search' || view === 'inbox' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
@@ -320,7 +346,7 @@ export default function App() {
                   api<Settings>('/settings').then(setSettings)
                 })
               }}
-              openSource={openSource}
+              openSource={(s) => openSource(s, 'chat', s.n)}
             />
           )}
           {view === 'learn' && (
@@ -338,7 +364,7 @@ export default function App() {
                   </button>
                 ))}
               </nav>
-              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={openSource} />}
+              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={(s) => openSource(s, 'karte')} />}
               {learnTab === 'quiz' && (
                 <Quiz
                   key={`${moduleId ?? 'alle'}-${quizChoice}`}
@@ -346,14 +372,14 @@ export default function App() {
                   moduleId={moduleId}
                   choice={quizChoice}
                   setChoice={setQuizChoice}
-                  openSource={openSource}
+                  openSource={(s) => openSource(s, 'abfrage')}
                 />
               )}
-              {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={openSource} />}
+              {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={(s) => openSource(s, 'glossar')} />}
             </>
           )}
           {view === 'inbox' && <Inbox tree={tree} run={run} upload={toInbox} openFile={(file) => setViewing({ file })} />}
-          {view === 'search' && <Search key={query} query={query} openSource={openSource} />}
+          {view === 'search' && <Search key={query} query={query} openSource={(s, position) => openSource(s, 'suche', position)} />}
           {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
         </div>
       </main>

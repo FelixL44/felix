@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { send, type CardSource, type SearchHit } from './api'
 
-type Props = { query: string; openSource: (s: CardSource) => void }
+type Props = { query: string; openSource: (s: CardSource, position: number) => void }
 
 export function Search({ query, openSource }: Props) {
   const [hits, setHits] = useState<SearchHit[] | null>(null)
@@ -32,7 +32,7 @@ export function Search({ query, openSource }: Props) {
         <ul className="space-y-3">
           {hits.map((h, i) => (
             <li key={i} className="rounded-lg border border-gray-200 bg-white p-4">
-              <button className="font-medium text-blue-700 hover:underline" onClick={() => openSource(h)}>
+              <button className="font-medium text-blue-700 hover:underline" onClick={() => openSource(h, i + 1)}>
                 {h.label}
               </button>
               <p className="text-sm text-gray-500">{[h.module, h.folder].filter(Boolean).join(' › ')}</p>

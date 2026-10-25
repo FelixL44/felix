@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, folderPaths, send, type Card, type Job, type CardSource, type Tree } from './api'
+import { api, folderPaths, send, track, type Card, type Job, type CardSource, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { Rich } from './Markdown'
@@ -246,7 +246,9 @@ function Learn({ name, cards, reload, act, openSource }: { name: string; cards: 
     } finally {
       rating.current = false
     }
-    if (index + 1 === queue.length) {
+    const last = index + 1 === queue.length
+    track('card_reviewed', { bewertung: { known: 'gut', weak: 'weniger_gut', removed: 'verworfen' }[result], stufe: card.level, rundenende: last })
+    if (last) {
       play('done')
       confetti()
     } else if (result === 'known') play('right')
