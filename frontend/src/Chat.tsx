@@ -13,9 +13,10 @@ type Props = {
   fastMode: boolean
   setFastMode: (on: boolean) => void
   onBusy: (busy: boolean) => void // solange eine Antwort läuft, fragt Félix nicht nach Rückmeldung
+  canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
 }
 
-export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, onBusy }: Props) {
+export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, onBusy, canRate }: Props) {
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -196,6 +197,7 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
               <Answer
                 key={i}
                 message={m}
+                canRate={canRate}
                 onSource={openSource}
                 onSaveCard={
                   busy && i === messages.length - 1
@@ -276,7 +278,7 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
   )
 }
 
-function Answer({ message, onSource, onSaveCard }: { message: Message; onSource: (s: Source) => void; onSaveCard?: () => void }) {
+function Answer({ message, canRate, onSource, onSaveCard }: { message: Message; canRate: boolean; onSource: (s: Source) => void; onSaveCard?: () => void }) {
   const sources = message.sources ?? []
   const cited = sources.filter((s) => message.content.includes(`[${s.n}]`))
   const others = sources.filter((s) => !cited.includes(s))
@@ -330,7 +332,7 @@ function Answer({ message, onSource, onSaveCard }: { message: Message; onSource:
       )}
       {onSaveCard && message.content && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {!message.error && <Rating />}
+          {canRate && !message.error && <Rating />}
           <button onClick={onSaveCard} className="text-gray-500 hover:text-blue-700 hover:underline">
             Als Karteikarte speichern
           </button>

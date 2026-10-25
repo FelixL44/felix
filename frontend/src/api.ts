@@ -22,9 +22,11 @@ export type Settings = {
   sound: Sound
   user_name: string
   onboarded: boolean
+  telemetry: boolean | null // anonyme Nutzungsstatistik; null = noch nicht gefragt
   remote_warning: string | null
   data_dir: string
 }
+export type TrackedEvent = { ts: number; name: string; props: Record<string, unknown>; sent: boolean }
 export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string }
 export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; error?: string }
 export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; title: string; created_at: string }

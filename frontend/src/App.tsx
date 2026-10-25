@@ -62,6 +62,7 @@ export default function App() {
       .then((s) => {
         setSettings(s)
         if (!s.onboarded) setOnboarding('hello') // erster Start: Félix stellt sich vor
+        else if (s.telemetry === null) setOnboarding('consent') // nach einem Update: einmal nach der Statistik fragen
         else askFeedback('start')
       })
       .catch((e) => setError(e.message))
@@ -357,6 +358,7 @@ export default function App() {
               }}
               openSource={(s) => openSource(s, 'chat', s.n)}
               onBusy={setAnswering}
+              canRate={settings?.telemetry === true}
             />
           )}
           {view === 'learn' && (

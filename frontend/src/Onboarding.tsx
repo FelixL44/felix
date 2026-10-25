@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, send, type Settings, type SetupStatus } from './api'
 import type { LearnTab, View } from './App'
 
-export type Stage = 'hello' | 'setup' | 'tour'
+export type Stage = 'hello' | 'consent' | 'setup' | 'tour'
 type Mood = 'happy' | 'idea' | 'party' | 'wink'
 type Props = {
   stage: Stage
@@ -30,7 +30,9 @@ export function Onboarding({ stage: first, settings, onSaved, go, onClose }: Pro
     onClose()
   }
 
-  if (stage === 'hello') return <Hello settings={settings} onSaved={onSaved} next={() => setStage('setup')} />
+  if (stage === 'hello') return <Hello settings={settings} onSaved={onSaved} next={() => setStage('consent')} />
+  // Allein (schon eingerichtet, aber noch nicht gefragt): danach schließen statt weiter zur Einrichtung
+  if (stage === 'consent') return <Consent name={settings.user_name} onSaved={onSaved} next={first === 'consent' ? onClose : () => setStage('setup')} />
   if (stage === 'setup') return <Setup name={settings.user_name} next={() => setStage('tour')} skip={finish} />
   return <Tour name={settings.user_name} go={go} done={finish} />
 }
@@ -82,6 +84,68 @@ function Hello({ settings, onSaved, next }: { settings: Settings; onSaved: (s: S
           Weiter
         </button>
       </form>
+    </Modal>
+  )
+}
+
+/** Was die anonyme Nutzungsstatistik enthält und was nie; dieselbe Liste im Onboarding und unter Einstellungen. */
+export function StatsInfo() {
+  return (
+    <div className="grid gap-4 text-sm sm:grid-cols-2">
+      <div>
+        <p className="mb-1 font-medium">Was ich schicke</p>
+        <ul className="list-disc space-y-1 pl-5 text-gray-700">
+          <li>welche Bereiche du wie oft nutzt</li>
+          <li>Wartezeiten und Fehler, nur als Zahl oder Code</li>
+          <li>👍/👎 zu Antworten und deine Antworten auf meine Rückfragen</li>
+          <li>Laptop: System, Arbeitsspeicher, welche Modelle</li>
+        </ul>
+      </div>
+      <div>
+        <p className="mb-1 font-medium">Was ich nie schicke</p>
+        <ul className="list-disc space-y-1 pl-5 text-gray-700">
+          <li>deine Unterlagen und Mitschriften</li>
+          <li>Datei- und Ordnernamen</li>
+          <li>deine Fragen und meine Antworten</li>
+          <li>deinen Namen</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+function Consent({ name, onSaved, next }: { name: string; onSaved: (s: Settings) => void; next: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  async function choose(telemetry: boolean) {
+    try {
+      onSaved(await send<Settings>('PUT', '/settings', { telemetry }))
+      next()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  // Beide Knöpfe gleich gut sichtbar: Nein ist eine echte Wahl
+  return (
+    <Modal label="Nutzungsstatistik">
+      <Felix mood="idea" className="mx-auto -mt-24 h-36" />
+      <h2 className="mt-3 text-center text-2xl font-semibold">Darf ich anonym mitzählen?</h2>
+      <p className="mt-3 text-gray-700">
+        {name ? `${name}, ich` : 'Ich'} möchte besser werden. Dafür würde ich einmal am Tag eine anonyme Statistik verschicken, an PostHog
+        (Server in der EU). Deine Unterlagen verlassen deinen Laptop nie.
+      </p>
+      <div className="mt-4">
+        <StatsInfo />
+      </div>
+      <p className="mt-4 text-sm text-gray-600">Unter Einstellungen → Datenschutz kannst du das jederzeit ändern und sehen, was gezählt wurde.</p>
+      {error && <p className="mt-3 text-red-700">{error}</p>}
+      <div className="mt-6 grid grid-cols-2 gap-2">
+        <button className="rounded-md border border-gray-300 px-4 py-2 font-medium hover:bg-gray-100" onClick={() => choose(false)}>
+          Lieber nicht
+        </button>
+        <button className={primary} onClick={() => choose(true)}>
+          Ja, gern
+        </button>
+      </div>
     </Modal>
   )
 }
