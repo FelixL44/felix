@@ -8,10 +8,12 @@ import re
 import sqlite3
 import threading
 import warnings
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 
 import lancedb
+import numpy as np
 import pyarrow as pa
 from lancedb.rerankers import RRFReranker
 
@@ -121,6 +123,14 @@ class Index:
         query = table.search().where(f"file_id = {int(file_id)}").select(["page", "heading", "text"])
         return query.limit(1_000_000).to_list()
 
+    def vectors(self) -> tuple[np.ndarray, np.ndarray]:
+        """file_id je Abschnitt und alle Vektoren (Sortiervorschläge; ~80 MB bei 20.000 Abschnitten)."""
+        table = self._table()
+        if table is None:
+            return np.empty(0, np.int64), np.empty((0, 0), np.float32)
+        data = table.search().select(["file_id", "vector"]).limit(1_000_000).to_arrow()
+        return data["file_id"].to_numpy(), data["vector"].combine_chunks().flatten().to_numpy().reshape(len(data), -1)
+
     def count(self, file_id: int | None = None) -> int:
         table = self._table()
         if table is None:
@@ -181,3 +191,71 @@ def search(store: Store, index: Index, embed, text: str, folder_id: int | None, 
             }
         )
     return results
+
+
+SAMPLE = 20  # Abschnitte je Datei, gleichmäßig verteilt: reicht fürs Thema und bleibt auch bei Lehrbüchern schnell
+# Dateiart → Stichwörter im Ordnernamen (Standardordner neuer Module und übliche andere Namen). Notizen vor Paper,
+# weil Mitschriften oft ein Datum im Namen tragen. Der Inhalt taugt dafür nicht: Paper und Folien zum selben Thema
+# sind sich ähnlicher als zwei Paper (gemessen an den Testdaten: 0–2 von 15 richtige Ordner).
+KINDS = [
+    (re.compile(r"\.pptx?$|^vl\s?\d|vorlesung|folien|slides|lecture", re.I), ("folie", "vorlesung", "slides")),
+    (re.compile(r"\.(md|markdown|txt|docx?)$|mitschrift|notiz|tafel", re.I), ("notiz", "mitschrift", "notes")),
+    (re.compile(r"(?<!\d)(19|20)\d\d(?!\d)|review|paper|article|journal", re.I), ("paper", "literatur", "artikel", "studie", "text")),
+]
+
+
+def suggest(store: Store, index: Index, file_ids: list[int]) -> dict[int, list[int]]:
+    """Wohin gehören lose Dateien? file_id → die zwei besten Ordner. Modul nach dem Inhalt, Ordner darin nach der Dateiart.
+
+    Modul = dessen Abschnitte der Datei am nächsten kommen (Mittel der 3 nächsten je Stichprobe), minus dem
+    Grundrauschen des Moduls: Ein Einführungslehrbuch ähnelt allem und zöge sonst jede Datei an (Testdaten, jede Datei
+    einzeln herausgenommen: ohne Abzug 2/15 richtig, mit 9/15, unter den ersten zwei 13/15; ohne das Lehrbuch 13/14).
+    """
+    tree = store.tree()
+    parent = {f["id"]: f["parent_id"] for f in tree["folders"]}
+
+    def module(folder_id: int) -> int:
+        while parent[folder_id] is not None:
+            folder_id = parent[folder_id]
+        return folder_id
+
+    file_module = {f["id"]: module(f["folder_id"]) for f in tree["files"]}
+    ids, vectors = index.vectors()
+    chunk_module = np.array([file_module.get(int(i), -1) for i in ids])  # -1: gelöscht, Chunks noch da
+    modules = sorted(set(chunk_module.tolist()) - {-1, tree["inbox"]})
+    if not modules:
+        return {}
+    vectors = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+
+    def closeness(rows: np.ndarray, m: int) -> float:
+        sims = vectors[rows] @ vectors[chunk_module == m].T
+        return float(np.sort(sims, axis=1)[:, -3:].mean())
+
+    rng = np.random.default_rng(0)  # fest, damit der Vorschlag nicht bei jedem Laden wechselt
+    noise = {}
+    for m in modules:
+        others = np.flatnonzero((chunk_module != m) & np.isin(chunk_module, modules))
+        noise[m] = closeness(rng.choice(others, min(200, len(others)), replace=False), m) if len(others) else 0.0
+
+    names = {f["id"]: f["name"] for f in tree["files"]}
+    result = {}
+    for file_id in file_ids:
+        own = np.flatnonzero(ids == file_id)
+        if not len(own):
+            continue
+        sample = own[np.linspace(0, len(own) - 1, min(SAMPLE, len(own))).round().astype(int)]
+        ranked = sorted(modules, key=lambda m: closeness(sample, m) - noise[m], reverse=True)
+        result[file_id] = [_folder_in(m, names[file_id], tree) for m in ranked[:2]]
+    return result
+
+
+def _folder_in(module_id: int, name: str, tree: dict) -> int:
+    children = {f["id"]: f["name"].casefold() for f in tree["folders"] if f["parent_id"] == module_id}
+    kind = next((words for pattern, words in KINDS if pattern.search(name)), ())  # die erste passende Art entscheidet
+    match = next((i for i, n in children.items() if any(w in n for w in kind)), None)
+    if match is not None:
+        return match
+    # sonst dorthin, wo schon die meisten Dateien mit derselben Endung liegen; sonst ins Modul selbst
+    suffix = Path(name).suffix.lower()
+    same = Counter(f["folder_id"] for f in tree["files"] if f["folder_id"] in children and Path(f["name"]).suffix.lower() == suffix)
+    return same.most_common(1)[0][0] if same else module_id

@@ -18,6 +18,7 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 ## 2. Dateien
 - [ ] Modul anlegen, eine PDF hineinziehen, einen ganzen Ordner hineinziehen.
 - [ ] Einen ganzen Ordner auf die **Modulliste** links ziehen: wird er ein neues Modul?
+- [ ] Zwei, drei einzelne Dateien auf die Modulliste ziehen: landen sie im **Eingang**, und passt der Vorschlag, wohin sie gehören?
 - [ ] Unten links „Lese Dateien ein …“, danach „Alle Dateien durchsuchbar ✓“. Wie lange für wie viele Seiten?
 - [ ] Datei anklicken: öffnet sie sich? Umbenennen, verschieben, löschen (landet im Papierkorb?).
 

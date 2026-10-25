@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from .db import connect
 from .indexing import document_pages
 from .search import search as hybrid_search
-from .storage import Conflict, Store, UserError, status_for
+from .search import suggest
+from .storage import INBOX, Conflict, Store, UserError, status_for
 
 router = APIRouter(prefix="/api")
 
@@ -49,6 +50,8 @@ def tree(s: Store = Depends(store)):
 
 @router.post("/folders")
 def create_folder(body: FolderIn, s: Store = Depends(store)):
+    if body.parent_id is None and body.name.strip().casefold() == INBOX.casefold():
+        raise Conflict(f"„{INBOX}“ ist für lose Dateien reserviert. Bitte einen anderen Namen wählen.")
     return {"id": s.create_folder(body.parent_id, body.name)}
 
 
@@ -97,6 +100,20 @@ def delete_file(file_id: int, request: Request, s: Store = Depends(store)):
     s.delete_file(file_id)
     request.app.state.index.purge(s.conn)
     return {"ok": True}
+
+
+@router.post("/inbox")
+def inbox(s: Store = Depends(store)):
+    """Eingang für lose Dateien, beim ersten Mal angelegt."""
+    return {"id": s.inbox_id(create=True)}
+
+
+@router.get("/inbox/suggestions")
+def inbox_suggestions(request: Request, s: Store = Depends(store)):
+    """file_id → vorgeschlagener Ordner, für eingelesene Dateien im Eingang."""
+    inbox = s.inbox_id()
+    rows = s.conn.execute("SELECT id FROM files WHERE folder_id = ? AND status = 'done'", (inbox,)).fetchall()
+    return suggest(s, request.app.state.index, [r["id"] for r in rows]) if rows else {}
 
 
 class NoteIn(BaseModel):

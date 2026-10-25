@@ -3,7 +3,7 @@ import type { Sound } from './reward'
 export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null }
 export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
 export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null }
-export type Tree = { folders: Folder[]; files: FileItem[] }
+export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] } // inbox: Ordner „Eingang“, kein Modul
 export type Kind = 'folder' | 'file'
 export type Upload = { file: File; path: string }
 export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null }
