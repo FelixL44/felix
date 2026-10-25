@@ -19,6 +19,7 @@ from .providers import FOREIGN_SCRIPT, ProviderError, get_provider
 from .search import label
 from .settings import load
 from .storage import Conflict, Store, UserError
+from .telemetry import error_code
 
 log = logging.getLogger("studirag.jobs")
 router = APIRouter(prefix="/api")
@@ -39,21 +40,31 @@ def start(app: FastAPI, kind: str, file: dict, module_id: int, count: int, work:
         "started": time.time(),
     }
     app.state.jobs[job["id"]] = job
-    threading.Thread(target=_run, args=(job, work), daemon=True).start()
+    threading.Thread(target=_run, args=(app, job, work), daemon=True).start()
     return job
 
 
-def _run(job: dict, work: Callable[[dict], int]) -> None:
+def _run(app: FastAPI, job: dict, work: Callable[[dict], int]) -> None:
+    place = {"cards": "karten", "glossary": "glossar"}[job["kind"]]
     with _one_at_a_time:
         job["status"] = "running"
+        began = time.monotonic()
         try:
             job["created"] = work(job)
             job["status"] = "done"
+            seconds = time.monotonic() - began
+            if job["kind"] == "cards":
+                app.state.track("cards_generated", vorgeschlagen=job["created"], gewuenscht=job["count"], dauer_s=seconds)
+            else:
+                app.state.track("glossary_generated", anzahl=job["created"], dauer_s=seconds)
         except (ProviderError, UserError) as e:
             job["status"], job["error"] = "error", str(e)
+            if isinstance(e, ProviderError):
+                app.state.track("error", code=error_code(e), ort=place)
         except Exception:
             log.exception("Auftrag %s für Datei %s fehlgeschlagen", job["kind"], job["file_id"])
             job["status"], job["error"] = "error", "Unerwarteter Fehler. Details stehen im Protokoll."
+            app.state.track("error", code="unerwartet", ort=place)
 
 
 @router.get("/jobs")

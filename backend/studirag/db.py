@@ -80,6 +80,18 @@ MIGRATIONS = [
         UNIQUE (module_id, term)  -- derselbe Begriff aus mehreren Dateien: der erste bleibt
     );
     """,
+    """
+    -- Anonyme Nutzungsdaten (telemetry.py): nur Zahlen und Werte aus festen Listen, nie Inhalte
+    CREATE TABLE events (
+        id INTEGER PRIMARY KEY,
+        ts REAL NOT NULL,  -- Unix-Zeit
+        session_id TEXT NOT NULL,  -- zufällig je App-Start
+        name TEXT NOT NULL,
+        props TEXT NOT NULL,  -- JSON
+        sent INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX events_unsent ON events(sent);
+    """,
 ]
 
 

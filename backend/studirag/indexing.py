@@ -10,6 +10,7 @@ import multiprocessing
 import os
 import sys
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -174,8 +175,10 @@ class Indexer:
         index: Index,
         embed: Callable[[list[str]], list[list[float]]],
         executor: Executor | None = None,  # Tests übergeben einen, der direkt im Prozess läuft
+        track: Callable[..., object] = lambda *a, **k: None,  # Nutzungsdaten (telemetry.Tracker)
     ):
         self.db_path, self.root, self.cache_dir, self.index, self.embed = db_path, root, cache_dir, index, embed
+        self.track = track
         self._executor = executor
         self.problem: str | None = None  # globales Hindernis (z. B. Ollama aus), sichtbar über /api/status
         self._wake = threading.Event()
@@ -220,7 +223,8 @@ class Indexer:
     def drain(self) -> int:
         """Arbeitet alle wartenden Dateien ab; gibt die Anzahl verarbeiteter zurück."""
         conn = connect(self.db_path)
-        done = 0
+        done = pages = errors = 0
+        started = time.monotonic()
         try:
             while not self._stop.is_set():
                 with conn:
@@ -232,17 +236,26 @@ class Indexer:
                 if row is None:
                     break
                 try:
-                    self._index_file(conn, row["id"])
+                    count, code = self._index_file(conn, row["id"])
                 except (EmbedderUnavailable, SetupMissing) as e:
+                    if self.problem is None:  # nur beim ersten Mal, nicht bei jedem neuen Versuch alle 15 s
+                        self.track("error", code="lesemodelle_fehlen" if isinstance(e, SetupMissing) else "ollama_aus", ort="einlesen")
                     self.problem = str(e)
                     self._set(conn, row["id"], "pending", None)
                     break
                 done += 1
+                pages += count
+                if code:
+                    errors += 1
+                    self.track("error", code=code, ort="einlesen")
         finally:
             conn.close()
+        if done:
+            self.track("indexing_done", dateien=done, seiten=pages, dauer_s=time.monotonic() - started, fehler=errors)
         return done
 
-    def _index_file(self, conn, file_id: int) -> None:
+    def _index_file(self, conn, file_id: int) -> tuple[int, str | None]:
+        """(gelesene Seiten, Fehlercode für die Nutzungsdaten oder None)."""
         try:
             _, path = Store(conn, self.root).file(file_id)
             generation = self.index.generation
@@ -255,25 +268,30 @@ class Indexer:
                 vectors += self.embed([c["text"] for c in chunks[i : i + EMBED_BATCH]])
             self.problem = None
             if not self.index.replace(file_id, chunks, vectors, generation):
-                return  # Index wurde inzwischen geleert; reindex_all hat die Datei schon wieder eingereiht
+                return 0, None  # Index wurde inzwischen geleert; reindex_all hat die Datei schon wieder eingereiht
             with conn:  # nur wenn niemand den Status inzwischen zurückgesetzt hat (Datei geändert)
                 conn.execute("UPDATE files SET status = 'done', sha256 = ? WHERE id = ? AND status = 'processing'", (sha, file_id))
             if conn.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone() is None:
                 self.index.delete([file_id])  # während der Verarbeitung gelöscht
+            return len({c["page"] for c in chunks if c["page"] is not None}), None
         except NotFound:
-            pass  # inzwischen gelöscht
+            return 0, None  # inzwischen gelöscht
         except FileNotFoundError:
             self._set(conn, file_id, "error", "Die Datei wurde außerhalb der App verschoben oder gelöscht. Bitte „Neu einlesen“.")
+            return 0, "einlesen_datei_fehlt"
         except IndexingError as e:
             self._set(conn, file_id, "error", str(e))
+            return 0, "einlesen_lesefehler"
         except BrokenProcessPool:
             self._executor = None  # nächster Versuch mit frischem Kindprozess
             self._set(conn, file_id, "error", "Beim Lesen ist das Programm abgestürzt, vermutlich zu wenig Arbeitsspeicher. „Erneut versuchen“ startet einen neuen Versuch.")
+            return 0, "einlesen_absturz"
         except (EmbedderUnavailable, SetupMissing):
             raise
         except Exception:
             log.exception("Indexierung von Datei %s fehlgeschlagen", file_id)
             self._set(conn, file_id, "error", "Unerwarteter Fehler beim Indexieren. Details stehen im Protokoll.")
+            return 0, "einlesen_unerwartet"
 
     def _set(self, conn, file_id: int, status: str, error: str | None) -> None:
         with conn:

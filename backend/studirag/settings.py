@@ -31,6 +31,7 @@ DEFAULTS = {
     "sound": "retro",  # Ton bei richtigen Antworten und geschafften Runden (frontend/src/reward.ts); off = aus
     "user_name": "",  # so spricht Félix sie an
     "onboarded": False,  # Begrüßung, Einrichtung und Rundgang einmal durchlaufen
+    "sessions": 0,  # Anzahl App-Starts (nur intern, nicht über die API änderbar)
 }
 
 router = APIRouter(prefix="/api")

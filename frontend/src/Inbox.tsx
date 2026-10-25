@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
-import { api, byName, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, filesFromInput, folderPaths, send, track, type FileItem, type Tree, type Upload } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 
@@ -28,10 +28,15 @@ export function Inbox({ tree, run, upload, openFile }: Props) {
     if (ready) api<Record<string, number[]>>('/inbox/suggestions').then(setSuggested, () => {})
   }, [ready, tree.folders.length])
 
-  const sort = (file: FileItem, folderId: number) => run(() => send('PATCH', `/files/${file.id}`, { folder_id: folderId }))
+  function sort(file: FileItem, folderId: number) {
+    const s = suggested[file.id] ?? []
+    track('inbox_sorted', { wahl: folderId === s[0] ? 'vorschlag1' : folderId === s[1] ? 'vorschlag2' : 'anders', anzahl: 1 })
+    return run(() => send('PATCH', `/files/${file.id}`, { folder_id: folderId }))
+  }
   const sortable = files.filter((f) => suggested[f.id])
 
   async function sortAll() {
+    track('inbox_sorted', { wahl: 'alle', anzahl: sortable.length })
     await run(async () => {
       for (const f of sortable) await send('PATCH', `/files/${f.id}`, { folder_id: suggested[f.id][0] })
     })

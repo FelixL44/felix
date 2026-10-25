@@ -253,3 +253,20 @@ def test_deleting_a_module_deletes_its_chats(c):
     ask(c, chat_id, "Milgram?")
     c.delete(f"/api/folders/{module}")
     assert c.get(f"/api/chats/{chat_id}").status_code == 404
+
+
+def test_every_answer_is_counted_without_its_text(c, llm):
+    """Nutzungsdaten: Wartezeit, Belege, Neustart, Fehler; Frage und Antwort bleiben draußen."""
+    chat_id = new_chat(c)["id"]
+    llm.first_replies = [["Das ist 中文"]]
+    ask(c, chat_id, "Ab wann gibt es Objektpermanenz?")
+    llm.fail_before = ProviderError("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.")
+    ask(c, chat_id, "Und Milgram?")
+
+    events = c.get("/api/events").json()
+    answers = [e["props"] for e in events if e["name"] == "chat_answer"]
+    assert answers[1]["neustart"] and answers[1]["belege"] == 1 and answers[1]["quellen"] > 0
+    assert answers[1]["erstes_wort_ms"] >= 0 and not answers[1]["abgebrochen"] and not answers[1]["fehler"]
+    assert answers[0]["fehler"] and "erstes_wort_ms" not in answers[0]
+    assert {"code": "modell_nicht_erreichbar", "ort": "chat"} in [e["props"] for e in events if e["name"] == "error"]
+    assert "Objektpermanenz" not in json.dumps(events, ensure_ascii=False)

@@ -118,8 +118,9 @@ def create_card(body: CardIn, s: Store = Depends(store)):
 
 
 @router.patch("/cards/{card_id}")
-def update_card(card_id: int, body: CardPatch, s: Store = Depends(store)):
-    _card(s, card_id)
+def update_card(card_id: int, body: CardPatch, request: Request, s: Store = Depends(store)):
+    if body.accept and _card(s, card_id)["status"] == "draft":
+        request.app.state.track("card_draft", aktion="uebernommen")
     with s.conn:
         for column in ("front", "back"):
             if (value := getattr(body, column)) is not None:
@@ -130,8 +131,9 @@ def update_card(card_id: int, body: CardPatch, s: Store = Depends(store)):
 
 
 @router.delete("/cards/{card_id}")
-def delete_card(card_id: int, s: Store = Depends(store)):
-    _card(s, card_id)
+def delete_card(card_id: int, request: Request, s: Store = Depends(store)):
+    if _card(s, card_id)["status"] == "draft":  # verworfene Lernkarten zählt die Oberfläche (card_reviewed)
+        request.app.state.track("card_draft", aktion="verworfen")
     with s.conn:
         s.conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
     return {"ok": True}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { send, type CardSource, type Grade, type QuizQuestion } from './api'
+import { send, track, type CardSource, type Grade, type QuizQuestion } from './api'
 import { CardEditor } from './Cards'
 import { button } from './Files'
 import { Rich } from './Markdown'
@@ -27,6 +27,7 @@ const OPTION = {
 
 export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
   const [question, setQuestion] = useState<QuizQuestion | null>(null)
+  const options = question?.options
   const [answer, setAnswer] = useState('')
   const [picked, setPicked] = useState<number | null>(null) // gewählte Antwort bei Multiple Choice
   const [result, setResult] = useState<Result | null>(null)
@@ -36,6 +37,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
   const [stats, setStats] = useState({ richtig: 0, teilweise: 0, falsch: 0 })
   // Die nächste Frage entsteht schon, während sie antwortet; auf älteren Laptops dauert eine Frage bis zu einer Minute
   const next = useRef<Promise<QuizQuestion> | null>(null)
+  const waited = useRef(0) // Sekunden, die sie auf die Frage gewartet hat (Nutzungsdaten)
 
   const fetchQuestion = () => send<QuizQuestion>('POST', '/quiz/question', { folder_id: moduleId, choice })
   function prefetch() {
@@ -52,8 +54,10 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
     setError(null)
     const pending = next.current ?? fetchQuestion()
     next.current = null
+    const asked = Date.now()
     try {
       setQuestion(await pending)
+      waited.current = (Date.now() - asked) / 1000
       prefetch()
     } catch (e) {
       setError((e as Error).message)
@@ -74,6 +78,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
     setPicked(i)
     setResult({ verdict, feedback: '' })
     count(verdict)
+    track('quiz_answered', { art: 'mc', ergebnis: verdict, wartezeit_s: waited.current })
     if (verdict === 'richtig') play('right')
   }
 
@@ -94,8 +99,10 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
     if (!question || !answer.trim()) return
     setGrading(true)
     setError(null)
+    const asked = Date.now()
     try {
       const graded = await send<Grade>('POST', '/quiz/grade', { question: question.question, expected: question.expected, answer })
+      track('quiz_answered', { art: 'frei', ergebnis: graded.verdict, wartezeit_s: waited.current, bewertung_s: (Date.now() - asked) / 1000 })
       setResult(graded)
       count(graded.verdict)
       if (graded.verdict === 'richtig') play('right')
@@ -108,10 +115,10 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
   function dontKnow() {
     setResult('unknown')
     count('falsch')
+    track('quiz_answered', { art: question?.options ? 'mc' : 'frei', ergebnis: 'weiss_nicht', wartezeit_s: waited.current })
   }
 
   const answered = stats.richtig + stats.teilweise + stats.falsch
-  const options = question?.options
 
   return (
     <div className="mx-auto max-w-3xl">
