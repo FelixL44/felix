@@ -211,7 +211,7 @@ export function fileOptions(tree: Tree, moduleId: number | null) {
   if (moduleId !== null) walk(moduleId)
   const paths = folderPaths(tree.folders)
   return tree.files
-    .filter((f) => f.status === 'done' && (moduleId === null || inModule.has(f.folder_id)))
+    .filter((f) => f.status === 'done' && f.folder_id !== tree.inbox && (moduleId === null || inModule.has(f.folder_id)))
     .map((f) => {
       const module = paths.get(f.folder_id)!.split(' / ')[0] // Namen enthalten kein „/“
       return { value: String(f.id), label: moduleId === null ? `${f.name} (${module})` : f.name, module }

@@ -5,6 +5,7 @@ import { Chat } from './Chat'
 import { useDialog } from './Dialog'
 import { Files } from './Files'
 import { Glossary } from './Glossary'
+import { Inbox } from './Inbox'
 import { Notes } from './Notes'
 import { Onboarding, type Stage } from './Onboarding'
 import { Quiz } from './Quiz'
@@ -13,7 +14,7 @@ import { Search } from './Search'
 import { SettingsPage } from './Settings'
 import { Viewer } from './Viewer'
 
-export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search'
+export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox'
 const VIEWS: [View, string, string][] = [
   ['files', 'Dateien', 'Dateien'],
   ['chat', 'Chat', 'Chat'],
@@ -28,7 +29,7 @@ const LEARN_TABS: [LearnTab, string][] = [
 ]
 
 export default function App() {
-  const [tree, setTree] = useState<Tree>({ folders: [], files: [] })
+  const [tree, setTree] = useState<Tree>({ inbox: null, folders: [], files: [] })
   const [status, setStatus] = useState<Status | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [view, setView] = useState<View>('files')
@@ -93,7 +94,8 @@ export default function App() {
     if (view === 'chat' || view === 'learn') send('POST', '/warmup', { folder_id: moduleId, learn: view === 'learn' }).catch(() => {})
   }, [view, moduleId])
 
-  const modules = tree.folders.filter((f) => f.parent_id === null).sort(byName)
+  const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox).sort(byName)
+  const inboxCount = tree.files.filter((f) => f.folder_id === tree.inbox).length
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
 
   async function run(action: () => Promise<unknown>) {
@@ -118,14 +120,22 @@ export default function App() {
     if (name) await run(async () => setModuleId((await send<{ id: number }>('POST', '/folders', { name })).id))
   }
 
+  /** Lose Dateien in den Eingang; ein Ordner darin wird flach abgelegt. */
+  async function toInbox(items: Upload[]) {
+    if (!items.length) return
+    const inbox = await send<{ id: number }>('POST', '/inbox').catch((e: Error) => (setError(e.message), null))
+    if (!inbox) return
+    await upload(inbox.id, items.map((i) => ({ ...i, path: i.path.split('/').at(-1)! })))
+    setView('inbox')
+  }
+
   function dropOnModules(e: React.DragEvent) {
     e.preventDefault()
     setDropTarget(false)
     filesFromDrop(e.dataTransfer).then(async (dropped) => {
-      const items = dropped.filter((i) => i.path.includes('/')) // nur Dateien in Ordnern; der Ordner wird das Modul
+      const items = dropped.filter((i) => i.path.includes('/')) // Dateien in Ordnern: der Ordner wird das Modul
+      await toInbox(dropped.filter((i) => !i.path.includes('/')))
       if (items.length) await upload(null, items)
-      if (items.length < dropped.length)
-        setError('Einzelne Dateien bitte in ein Modul ziehen. Auf die Modulliste gehören ganze Ordner, sie werden zu neuen Modulen.')
       if (!items.length) return
       const name = items[0].path.split('/')[0]
       const created = (await load()).folders.find((f) => f.parent_id === null && f.name === name)
@@ -142,13 +152,13 @@ export default function App() {
     setViewing({ file: { id: s.file_id, name: s.file }, page: s.page, quote: s.text ? quoteOf(s.text) : undefined })
   const counts = status?.counts ?? {}
   const working = (counts.pending ?? 0) + (counts.processing ?? 0)
-  const selected = view === 'search' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
+  const selected = view === 'search' || view === 'inbox' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
   const moduleButton = (id: number | null, label: string) => (
     <button
       key={id ?? 'alle'}
       onClick={() => {
         setModuleId(id)
-        if (view === 'search') setView('files') // die Suche geht immer über alle Module
+        if (view === 'search' || view === 'inbox') setView('files') // Suche und Eingang gehören zu keinem Modul
       }}
       aria-current={id === selected}
       className={`block w-full truncate rounded-md px-3 py-2 text-left ${id === selected ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}
@@ -200,6 +210,19 @@ export default function App() {
             className="w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-2 focus:outline-blue-500"
           />
         </form>
+        <button
+          onClick={() => setView('inbox')}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            filesFromDrop(e.dataTransfer).then(toInbox)
+          }}
+          aria-current={view === 'inbox'}
+          className={`mx-2 mb-3 flex items-center gap-2 rounded-md px-3 py-2 text-left ${view === 'inbox' ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}
+        >
+          <span aria-hidden>📥</span> Eingang
+          {inboxCount > 0 && <span className="ml-auto rounded-full bg-blue-600 px-2 text-xs font-medium text-white">{inboxCount}</span>}
+        </button>
         <div data-tour="modules" className="flex min-h-0 flex-1 flex-col">
           <h2 className="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">Module</h2>
           <nav
@@ -214,7 +237,7 @@ export default function App() {
           >
             {(view === 'chat' || view === 'learn') && moduleButton(null, 'Alle Module')}
             {modules.map((m) => moduleButton(m.id, m.name))}
-            <p className="px-3 py-2 text-xs text-gray-500">Tipp: Einen Ordner aus dem Finder hierher ziehen, dann wird er ein neues Modul.</p>
+            <p className="px-3 py-2 text-xs text-gray-500">Tipp: Einen Ordner aus dem Finder hierher ziehen, dann wird er ein neues Modul. Einzelne Dateien landen im Eingang.</p>
           </nav>
           <button onClick={newModule} className="mx-3 mt-2 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700">
             + Neues Modul
@@ -329,6 +352,7 @@ export default function App() {
               {learnTab === 'glossary' && <Glossary key={moduleId ?? 'alle'} tree={tree} moduleId={moduleId} openSource={openSource} />}
             </>
           )}
+          {view === 'inbox' && <Inbox tree={tree} run={run} upload={toInbox} openFile={(file) => setViewing({ file })} />}
           {view === 'search' && <Search key={query} query={query} openSource={openSource} />}
           {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
         </div>

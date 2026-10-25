@@ -62,7 +62,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
     setProblems((await send<{ problems: Problem[] }>('POST', '/settings/check')).problems)
   }
 
-  const modules = tree.folders.filter((f) => f.parent_id === null)
+  const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox)
   const modelList = Array.isArray(models) ? models : []
 
   return (
