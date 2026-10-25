@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import time
 from urllib.parse import urlparse
 
 import httpx
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 from .api import store
 from .providers import Ollama, ProviderError, get_provider, short
 from .storage import Conflict, Store
+from .telemetry import feedback_question
 
 # shortcut: nach dem Tempotest auf dem Intel-Mac ggf. ein kleineres Modell wählen (3–4B statt 7B)
 RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, Rückfragen, „nichts gefunden“
@@ -32,6 +34,12 @@ DEFAULTS = {
     "user_name": "",  # so spricht Félix sie an
     "onboarded": False,  # Begrüßung, Einrichtung und Rundgang einmal durchlaufen
     "sessions": 0,  # Anzahl App-Starts (nur intern, nicht über die API änderbar)
+    "first_start": 0.0,  # Unix-Zeit des ersten Starts (intern)
+    "feedback_last": 0.0,  # wann Félix zuletzt nach Rückmeldung gefragt hat (intern, höchstens 1× pro Woche)
+    "feedback_count": 0,  # wie oft (intern; die Fragen wechseln sich ab)
+    "feedback_pmf_asked": False,  # „Wie enttäuscht wärst du …“ schon gefragt (intern)
+    "telemetry": None,  # anonyme Nutzungsstatistik: None = noch nicht gefragt, True/False = ihre Wahl (Standard aus)
+    "install_id": "",  # zufällig, beim ersten Senden erzeugt (intern)
 }
 
 router = APIRouter(prefix="/api")
@@ -81,6 +89,7 @@ class SettingsIn(BaseModel):
     sound: str | None = Field(default=None, pattern="^(pling|glocke|marimba|retro|off)$")
     user_name: str | None = Field(default=None, max_length=40)
     onboarded: bool | None = None
+    telemetry: bool | None = None
     confirm_reindex: bool = False  # Wechsel des Embedding-Modells bewusst bestätigen
 
 
@@ -110,6 +119,9 @@ def put_settings(body: SettingsIn, request: Request, s: Store = Depends(store)):
             "Das läuft im Hintergrund, kann aber dauern. Bitte bestätigen."
         )
     save(s.conn, changes)
+    if changes.get("telemetry") is False:  # abgeschaltet: was noch nicht gesendet ist, wird es auch nie
+        with s.conn:
+            s.conn.execute("DELETE FROM events WHERE sent = 0")
     if new_embed:
         request.app.state.indexer.reindex_all()
     return public(load(s.conn), request)
@@ -179,3 +191,23 @@ def problems(s: dict) -> list[dict]:
             }
         )
     return found
+
+
+class PromptIn(BaseModel):
+    trigger: str = Field(pattern="^(start|runde)$")  # App-Start oder geschaffte Lernrunde
+
+
+@router.post("/feedback/prompt")
+def feedback_prompt(body: PromptIn, s: Store = Depends(store)):
+    """Soll Félix jetzt nach Rückmeldung fragen? Wenn ja, zählt die Frage als gestellt (auch wenn sie „Jetzt nicht“ sagt)."""
+    current = load(s.conn)
+    now = time.time()
+    question = feedback_question(current, body.trigger, now)
+    if question and current["telemetry"] is not True:
+        question = None  # ohne Statistik käme ihre Antwort nirgends an
+    if question:
+        save(s.conn, {
+            "feedback_last": now, "feedback_count": current["feedback_count"] + (question != "enttaeuscht"),
+            "feedback_pmf_asked": current["feedback_pmf_asked"] or question == "enttaeuscht",
+        })  # fmt: skip
+    return {"question": question}

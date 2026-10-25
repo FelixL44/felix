@@ -1,5 +1,8 @@
 """Anonyme Nutzungsdaten für den Pilot: wie oft, welche Funktionen, wo es hakt. Niemals Inhalte.
 
+Gezählt und gesendet wird nur mit ihrer Zustimmung (settings.telemetry, Standard: aus). Der Versand läuft nur hier im
+Backend, gebündelt beim Start und alle 24 h, an PostHog in der EU; die Oberfläche spricht nie selbst mit PostHog.
+
 Jedes Ereignis und jedes Feld steht in EVENTS mit seinem erlaubten Typ. Erlaubt sind nur Zahlen, Ja/Nein und Werte
 aus festen Listen; alles andere (unbekannte Ereignisse, Felder, Texte) wird beim Speichern verworfen. So kann kein
 Dateiname, Pfad, Chat-Text oder Name der Nutzerin hineingeraten, auch nicht aus Versehen an einer neuen Stelle.
@@ -13,9 +16,11 @@ import platform
 import re
 import sqlite3
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable
+from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
@@ -23,6 +28,10 @@ from .db import connect
 from .storage import SEARCHABLE
 
 log = logging.getLogger("studirag.telemetry")
+POSTHOG_HOST = "https://eu.i.posthog.com"
+# Öffentlicher Projektschlüssel (phc_…): darf nur Ereignisse einliefern, nichts lesen; gehört in die ausgelieferte App
+POSTHOG_KEY = os.environ.get("STUDIRAG_POSTHOG_KEY", "phc_tavmv2U39cpSAHNLvRJoThex5KQuS8hQLVhcPT7XiNwB")
+SEND_EVERY = 24 * 3600
 DROP = object()  # Wert passt nicht: Feld weglassen
 
 
@@ -42,6 +51,14 @@ def _bool(v):
 def _version(v):
     """Nur Ziffern und Punkte (App-, macOS-, Windows-Version)."""
     return v if isinstance(v, str) and re.fullmatch(r"\d{1,6}(\.\d{1,6}){0,3}", v) else DROP
+
+
+def free_text(v):
+    """Einzige Ausnahme von der Inhaltsregel: was sie selbst ins Rückmeldefeld von Félix schreibt (mit Hinweis)."""
+    return v.strip()[:1000] if isinstance(v, str) and v.strip() else DROP
+
+
+free_text.free = True
 
 
 def choice(*values: str, other: str | None = None) -> Callable:
@@ -85,6 +102,9 @@ ERROR = choice(
     "modell_nicht_erreichbar", "modell_fehlt", "modell_fehler", "unerwartet",
     "aktion_fehlgeschlagen", "oberflaeche_absturz",
 )  # fmt: skip
+# Félix fragt nach: abwechselnd, nach zwei Wochen einmal die Frage „Wie enttäuscht wärst du …“ (sehr/etwas/gar nicht)
+FEEDBACK = ("geholfen", "genervt", "enttaeuscht")
+WEEK = 7 * 86400
 PLACE = choice("einlesen", "chat", "karten", "glossar", "abfrage", "einstellungen", "dateien", "oberflaeche", "sonst")
 
 EVENTS: dict[str, dict[str, Callable]] = {
@@ -117,6 +137,7 @@ EVENTS: dict[str, dict[str, Callable]] = {
     "note_finished": {"zeichen": _int, "mit_folien": _bool, "folienverweise": _int},
     "inbox_sorted": {"wahl": choice("vorschlag1", "vorschlag2", "anders", "alle"), "anzahl": _int},
     "error": {"code": ERROR, "ort": PLACE},
+    "feedback": {"frage": choice(*FEEDBACK), "antwort": choice("sehr", "etwas", "gar_nicht"), "text": free_text},
 }  # fmt: skip
 
 
@@ -170,7 +191,15 @@ class Tracker:
             log.exception("Sitzungsende nicht gespeichert")
 
 
+def allowed(conn: sqlite3.Connection) -> bool:
+    """Hat sie zugestimmt? Ohne Zustimmung wird nichts gezählt, also auch nichts gesendet."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'telemetry'").fetchone()
+    return row is not None and json.loads(row[0]) is True
+
+
 def _insert(conn: sqlite3.Connection, ts: float, session: str, name: str, data: dict) -> None:
+    if not allowed(conn):
+        return
     conn.execute(
         "INSERT INTO events (ts, session_id, name, props) VALUES (?, ?, ?, ?)", (ts, session, name, json.dumps(data))
     )
@@ -193,6 +222,85 @@ def close_open_sessions(conn: sqlite3.Connection) -> None:
     with conn:
         for session, first, last in rows:
             _end(conn, session, first, last)
+
+
+def feedback_question(s: dict, trigger: str, now: float) -> str | None:
+    """Welche Frage Félix jetzt stellt, oder None: höchstens 1× pro Woche, nach einer Lernrunde oder ab der 3. Sitzung."""
+    if now - s["feedback_last"] < WEEK or (trigger == "start" and s["sessions"] < 3):
+        return None
+    if not s["feedback_pmf_asked"] and s["first_start"] and now - s["first_start"] >= 2 * WEEK:
+        return "enttaeuscht"
+    return FEEDBACK[s["feedback_count"] % 2]
+
+
+class Sender:
+    """Schickt ungesendete Ereignisse an PostHog: beim Start, dann alle 24 h. Kein Netz oder Fehler → still später."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._loop, name="telemetry", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self.send_pending()
+            self._stop.wait(SEND_EVERY)
+
+    def send_pending(self) -> int:
+        """Gibt die Anzahl gesendeter Ereignisse zurück; als gesendet markiert wird erst nach Bestätigung durch PostHog."""
+        sent = 0
+        try:
+            conn = connect(self.db_path)
+            try:
+                if not allowed(conn) or not POSTHOG_KEY:
+                    return 0
+                install = _install_id(conn)
+                while rows := conn.execute(
+                    "SELECT id, ts, session_id, name, props FROM events WHERE sent = 0 ORDER BY id LIMIT 500"
+                ).fetchall():
+                    _post([_message(install, r) for r in rows])
+                    with conn:
+                        conn.execute(f"UPDATE events SET sent = 1 WHERE id IN ({','.join('?' * len(rows))})", [r["id"] for r in rows])
+                    sent += len(rows)
+            finally:
+                conn.close()
+        except Exception as e:  # offline, Server weg, Schlüssel falsch: beim nächsten Mal wieder
+            log.info("Nutzungsdaten nicht gesendet (%s), neuer Versuch später", type(e).__name__)
+        return sent
+
+
+def _install_id(conn: sqlite3.Connection) -> str:
+    """Zufällige Installations-ID: zählt dieselbe Installation über mehrere Tage, ohne zu wissen, wer es ist."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'install_id'").fetchone()
+    if row and json.loads(row[0]):
+        return json.loads(row[0])
+    install = str(uuid.uuid4())
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('install_id', ?)", (json.dumps(install),))
+    return install
+
+
+def _message(install: str, row: sqlite3.Row) -> dict:
+    return {
+        "event": row["name"],
+        "distinct_id": install,
+        "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"felix/{install}/{row['id']}")),  # gleich bei neuem Versuch: kein Doppel
+        "timestamp": datetime.fromtimestamp(row["ts"], timezone.utc).isoformat(),
+        "properties": {**json.loads(row["props"]), "sitzung": row["session_id"], "$geoip_disable": True},
+    }
+
+
+def _post(batch: list[dict]) -> None:
+    from posthog.request import batch_post  # synchron, wirft bei jedem Fehler; der Client würde nur protokollieren
+
+    batch_post(POSTHOG_KEY, POSTHOG_HOST, batch=batch, timeout=15)
 
 
 def system_info() -> dict:

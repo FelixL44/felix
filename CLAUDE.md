@@ -2,7 +2,7 @@
 
 Die App heißt für Nutzerinnen **Félix.** („Félix“ in #7845CC, „.“ in #00F5D4; im Fließtext „Félix“ ohne Punkt). Intern bleiben Paket `studirag`, Datenordner `~/StudiRAG`, `STUDIRAG_*`-Variablen und Header `X-Studirag`, damit vorhandene Daten weiter funktionieren.
 
-Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): alles läuft lokal, das Sprachmodell über Ollama.
+Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): alles läuft lokal, das Sprachmodell über Ollama. Einzige Verbindung nach außen: anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung und ohne Inhalte (siehe „Statistik-Versand“).
 
 - Entwickelt wird **nur mit Testdaten** unter `testdata/` (selbst erzeugt oder Open Access mit CC-BY). Nie nach echten Unterlagen fragen.
 - Zielrechner: MacBook Pro 2019, Intel i9, 16 GB, Safari. Entwicklungsrechner: Apple Silicon (M5).
@@ -31,7 +31,9 @@ npm run build    # nach frontend/dist, das FastAPI dann selbst ausliefert
 
 Hat die Shell ein fremdes `VIRTUAL_ENV` gesetzt, warnt uv nur und nimmt trotzdem `backend/.venv`.
 
-Offline-Nachweis inklusive nativem Code: App unter `sandbox-exec` mit einem Profil starten, das `network-outbound` außer `localhost` verbietet, dann Testdaten hochladen (am 21.10.2026 durchgelaufen).
+Offline-Nachweis inklusive nativem Code: App unter `sandbox-exec` mit einem Profil starten, das `network-outbound` außer `localhost` verbietet, dann Testdaten hochladen (am 21.10.2026 durchgelaufen, vor dem Statistik-Versand). Seitdem darf mit Zustimmung `eu.i.posthog.com` dazukommen; ohne Netz versucht Félix es still später.
+
+Testinstanz mit Zustimmung, aber ohne Versand an den echten PostHog: `STUDIRAG_POSTHOG_KEY= STUDIRAG_DATA=… STUDIRAG_PORT=8766 uv run studirag` (leerer Schlüssel = nichts senden).
 
 ## Struktur
 
@@ -51,7 +53,8 @@ frontend/src/       App.tsx (Hülle: Seitenleiste, Suchfeld, Status-Polling, Ban
                     Chat.tsx, Cards.tsx (+ useJobs, fileOptions, CardEditor), Quiz.tsx, Glossary.tsx, Search.tsx,
                     Onboarding.tsx (Félix: Begrüßung, Einrichtung, Rundgang; Memojis in public/felix/),
                     Settings.tsx, Viewer.tsx (+ FileView), Dialog.tsx, api.ts, reward.ts (Töne, Konfetti),
-                    Markdown.tsx (gemeinsame Darstellung: Listen, Überschriften, fett, Formeln), Notes.tsx (Mitschreiben), Inbox.tsx (Eingang), index.css (Dunkelmodus-Palette)
+                    Markdown.tsx (gemeinsame Darstellung: Listen, Überschriften, fett, Formeln), Notes.tsx (Mitschreiben), Inbox.tsx (Eingang),
+                    Feedback.tsx (Félix fragt nach), index.css (Dunkelmodus-Palette)
 Tempotest.command   Tempotest zum Doppelklick (lädt qwen2.5:3b als Vergleich zu qwen2.5:7b); Ausgabezeile TEMPOTEST … zurückschicken lassen
 Einrichten.command  einmalige Einrichtung (Quarantäne entfernen, uv, uv sync --frozen --no-dev, studirag --setup), öffnet danach die App
 Einrichten.bat      dasselbe für Windows; start.bat/Einrichten.bat setzen PYTHONPATH (siehe Entscheidungen)
@@ -175,6 +178,21 @@ Für den Pilot (Schwester, Freundinnen) fünf Fragen: Kommt sie wieder? Welche F
 - **Abweichungen vom Wortlaut**: `search` hat kein Feld „geklickt“; ein Klick ist `source_clicked` mit Herkunft „suche“ und Position. Zusätzlich `view_opened` und `card_draft`.
 - **Grenzen**: RAM unter Windows per `GlobalMemoryStatusEx` (ctypes), nur auf macOS getestet; schlägt es fehl, fehlt das Feld. Die App-Version kommt aus `pyproject.toml` (0.1.0) und muss für Releases mitgezählt werden. Tests: 160/160 auf ARM und Intel (Rosetta).
 
+### Statistik-Versand (feat/statistik-versand, 25.10.2026)
+
+- **Zustimmung zuerst**: `settings.telemetry` = None (nicht gefragt) / True / False, Standard aus. Ohne True wird gar nichts gezählt (`telemetry.allowed` in `_insert`), also auch nichts gesendet, und Félix fragt nicht nach Rückmeldung, 👍/👎 sind ausgeblendet. Abschalten löscht ungesendete Ereignisse. Gefragt wird im Onboarding nach dem Namen (Stufe `consent`, ehrlich: was gesendet wird, was nie, „Ja, gern“ und „Lieber nicht“ gleich sichtbar) und nach einem Update einmal allein, falls noch nicht gefragt. Einstellungen → Datenschutz: Schalter, dieselbe Liste (`StatsInfo`), „Was wird gesendet?“ mit den letzten 50 Ereignissen.
+- **Versand nur aus dem Backend**: `telemetry.Sender`, eigener Thread, beim Start und alle 24 h, je 500 Zeilen mit `sent = 0`. `posthog.request.batch_post` (synchron, wirft bei jedem Fehler) statt des PostHog-Clients: der schickt aus Hintergrund-Warteschlangen und meldet Fehler nur ins Log, dann wüsste Félix nicht, was angekommen ist. Markiert wird erst nach HTTP 200. Kein Netz oder Fehler → still beim nächsten Mal. Kein posthog-js, kein Autocapture, kein Session Replay.
+- **Anonym**: `distinct_id` = zufällige Installations-ID (`settings.install_id`, UUID beim ersten Senden). Je Ereignis eine feste `uuid` aus Installation und Zeilen-ID, damit ein neuer Versuch nach Abbruch keine Doppel erzeugt. Properties nur die geprüften Felder plus `sitzung` und `$geoip_disable`. Im PostHog-Projekt zusätzlich „Discard client IP data“ einschalten (Projekteinstellung, nicht im Code).
+- **Schlüssel**: öffentlicher Projektschlüssel (phc_…, darf nur einliefern) als Konstante `POSTHOG_KEY`, überschreibbar mit `STUDIRAG_POSTHOG_KEY` (leer = nie senden, für Testinstanzen). Host `https://eu.i.posthog.com`.
+- **Abhängigkeit**: `posthog==7.67.0` fest (am 25.10.2026 die neueste Version, die älter als zwei Wochen war; 7.75.11 war zwei Tage alt). Bringt requests, backoff, distro mit; Intel-Stack geprüft.
+- **Tests**: Netzsperre bleibt. `test_nothing_is_counted_or_sent_without_consent` (Schalter aus: nichts gespeichert, `_post` nie aufgerufen), `test_sent_only_after_posthog_confirms` (kein Netz → bleibt ungesendet; danach genau die geprüften Felder). Ein echter Versand an PostHog wurde nicht getestet.
+
+### Feedback (feat/feedback, 25.10.2026)
+
+- **👍/👎 unter jeder fertigen Chat-Antwort** (`Rating` in Chat.tsx), bei 👎 Gründe: falsch, unvollständig, falsche Quelle, zu langsam, Sprache (oder überspringen). Nur als `answer_rated` mit Kategorie, ohne Antwort oder ID; auch ältere Antworten lassen sich bewerten.
+- **Félix fragt nach** (Feedback.tsx, Memoji): höchstens 1× pro Woche, ausgelöst nach einer geschafften Kartenrunde oder beim App-Start ab der 3. Sitzung. Ob und welche Frage, entscheidet `telemetry.feedback_question` über `POST /api/feedback/prompt` (in settings.py, weil api.py ↔ settings.py sonst zirkulär importieren); jede gestellte Frage zählt, auch bei „Jetzt nicht“. Abwechselnd „Was hat dir diese Woche am meisten geholfen?“ und „Was hat genervt?“, ab zwei Wochen nach dem ersten Start einmal „Wie enttäuscht wärst du, wenn es Félix nicht mehr gäbe?“ (sehr/etwas/gar nicht, Sean-Ellis-Frage). Nie beim Mitschreiben, in der Abfrage, während einer Antwort (Chat meldet `onBusy`) oder im Rundgang; die Frage wartet dann, bis es passt. Zustand in `settings` (`first_start`, `feedback_last`, `feedback_count`, `feedback_pmf_asked`, intern, nicht über die API änderbar).
+- **Freitext = einzige Ausnahme** von der Inhaltsregel (`telemetry.free_text`, max. 1.000 Zeichen, nur `feedback.text`; `test_only_feedback_text_is_free` hält das fest). Im Pop-up steht direkt darunter, dass der Text genau so mitgeschickt wird.
+
 ### Eingang mit Sortiervorschlag (feat/eingang-sortieren, 25.10.2026)
 
 - **Eingang = Ordner „Eingang“** neben den Modulen (`storage.INBOX`, `parent_id NULL`, ohne Standardordner, angelegt beim ersten losen Upload per `POST /api/inbox`). `tree.inbox` nennt seine ID; das Frontend blendet ihn als Modul aus (Modulliste, Einstellungen, „Aus Datei erstellen“), Chat und Suche finden die Dateien trotzdem. Ein Modul „Eingang“ anlegen → 409. Lose Dateien = einzeln auf die Modulliste, auf „Eingang“ oder in die Eingang-Ansicht gezogen; Ordner werden dort flach abgelegt. Wer in einen Ordner oder ein Modul zieht, bekommt keinen Vorschlag (Wunsch des Auftraggebers).
@@ -229,5 +247,5 @@ Nichts committen, bis der Auftraggeber es sagt.
 ## Konventionen
 
 - Oberfläche und Fehlermeldungen auf Deutsch, verständlich für Nicht-Techniker (`UserError`/`NotFound`/`Conflict` → HTTP 400/404/409 mit `detail`).
-- Keine CDNs, keine Webfonts, keine Telemetrie. Netzwerk nur zu Ollama auf localhost.
+- Keine CDNs, keine Webfonts. Netzwerk nur zu Ollama auf localhost, dazu mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie Inhalte).
 - Server lauscht nur auf `127.0.0.1:8765` (`STUDIRAG_PORT` überschreibt den Port).

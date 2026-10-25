@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, folderPaths, send, streamChat, type ChatRow, type Message, type Source, type Tree } from './api'
+import { api, folderPaths, send, streamChat, track, type ChatRow, type Message, type Source, type Tree } from './api'
 import { CardEditor } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
@@ -12,15 +12,21 @@ type Props = {
   openSource: (s: Source) => void
   fastMode: boolean
   setFastMode: (on: boolean) => void
+  onBusy: (busy: boolean) => void // solange eine Antwort läuft, fragt Félix nicht nach Rückmeldung
+  canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
 }
 
-export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }: Props) {
+export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, onBusy, canRate }: Props) {
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [scope, setScope] = useState('') // '' = ganzes Modul bzw. alle Module
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    onBusy(busy)
+    return () => onBusy(false)
+  }, [busy, onBusy])
   const [waiting, setWaiting] = useState<number | null>(null) // Sekunden bis zum ersten Wort
   const [error, setError] = useState<string | null>(null)
   const [cardFrom, setCardFrom] = useState<{ front: string; back: string; source?: Source } | null>(null)
@@ -191,6 +197,7 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
               <Answer
                 key={i}
                 message={m}
+                canRate={canRate}
                 onSource={openSource}
                 onSaveCard={
                   busy && i === messages.length - 1
@@ -271,7 +278,7 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode }
   )
 }
 
-function Answer({ message, onSource, onSaveCard }: { message: Message; onSource: (s: Source) => void; onSaveCard?: () => void }) {
+function Answer({ message, canRate, onSource, onSaveCard }: { message: Message; canRate: boolean; onSource: (s: Source) => void; onSaveCard?: () => void }) {
   const sources = message.sources ?? []
   const cited = sources.filter((s) => message.content.includes(`[${s.n}]`))
   const others = sources.filter((s) => !cited.includes(s))
@@ -324,9 +331,12 @@ function Answer({ message, onSource, onSaveCard }: { message: Message; onSource:
         <ul className="mt-3 space-y-0.5 border-l-2 border-gray-200 pl-3 text-sm">{cited.map(sourceButton)}</ul>
       )}
       {onSaveCard && message.content && (
-        <button onClick={onSaveCard} className="mt-2 text-sm text-gray-500 hover:text-blue-700 hover:underline">
-          Als Karteikarte speichern
-        </button>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {canRate && !message.error && <Rating />}
+          <button onClick={onSaveCard} className="text-gray-500 hover:text-blue-700 hover:underline">
+            Als Karteikarte speichern
+          </button>
+        </div>
       )}
       {others.length > 0 && message.content && (
         <details className="mt-2 text-sm text-gray-600">
@@ -335,6 +345,48 @@ function Answer({ message, onSource, onSaveCard }: { message: Message; onSource:
         </details>
       )}
     </div>
+  )
+}
+
+const REASONS: [string, string][] = [
+  ['falsch', 'Falsch'],
+  ['unvollstaendig', 'Unvollständig'],
+  ['falsche_quelle', 'Falsche Quelle'],
+  ['zu_langsam', 'Zu langsam'],
+  ['sprache', 'Sprache'],
+]
+
+/** 👍/👎 unter einer fertigen Antwort; geht nur als Kategorie in die Nutzungsdaten, ohne die Antwort selbst. */
+function Rating() {
+  const [state, setState] = useState<'open' | 'down' | 'done'>('open')
+  const rate = (bewertung: 'up' | 'down', grund?: string) => {
+    track('answer_rated', { bewertung, grund })
+    setState('done')
+  }
+  if (state === 'done') return <span className="text-gray-500">Danke!</span>
+  if (state === 'down')
+    return (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span className="text-gray-600">Was war nicht gut?</span>
+        {REASONS.map(([value, label]) => (
+          <button key={value} onClick={() => rate('down', value)} className="rounded-full border border-gray-300 px-2.5 py-0.5 hover:bg-gray-100">
+            {label}
+          </button>
+        ))}
+        <button onClick={() => rate('down')} className="text-gray-500 hover:underline">
+          überspringen
+        </button>
+      </span>
+    )
+  return (
+    <span className="flex items-center gap-1">
+      <button onClick={() => rate('up')} aria-label="Gute Antwort" title="Gute Antwort" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
+        👍
+      </button>
+      <button onClick={() => setState('down')} aria-label="Keine gute Antwort" title="Keine gute Antwort" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
+        👎
+      </button>
+    </span>
   )
 }
 

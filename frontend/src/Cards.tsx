@@ -6,10 +6,10 @@ import { Rich } from './Markdown'
 import { Felix } from './Onboarding'
 import { confetti, play } from './reward'
 
-type Props = { tree: Tree; name: string; moduleId: number | null; openSource: (s: CardSource) => void }
+type Props = { tree: Tree; name: string; moduleId: number | null; openSource: (s: CardSource) => void; onRoundDone: () => void }
 type Mode = 'learn' | 'all' | 'drafts'
 
-export function Cards({ tree, name, moduleId, openSource }: Props) {
+export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) {
   const [mode, setMode] = useState<Mode>('learn')
   const [cards, setCards] = useState<Card[]>([])
   const [drafts, setDrafts] = useState<Card[]>([])
@@ -113,7 +113,7 @@ export function Cards({ tree, name, moduleId, openSource }: Props) {
         </p>
       )}
 
-      {mode === 'learn' && <Learn name={name} cards={cards} reload={load} act={act} openSource={openSource} />}
+      {mode === 'learn' && <Learn name={name} cards={cards} reload={load} act={act} openSource={openSource} onRoundDone={onRoundDone} />}
 
       {mode === 'all' &&
         (cards.length ? (
@@ -219,7 +219,7 @@ export function fileOptions(tree: Tree, moduleId: number | null) {
     .sort((a, b) => a.module.localeCompare(b.module, 'de') || a.label.localeCompare(b.label, 'de'))
 }
 
-function Learn({ name, cards, reload, act, openSource }: { name: string; cards: Card[]; reload: () => Promise<void>; act: (a: () => Promise<unknown>) => Promise<void>; openSource: (s: CardSource) => void }) {
+function Learn({ name, cards, reload, act, openSource, onRoundDone }: { name: string; cards: Card[]; reload: () => Promise<void>; act: (a: () => Promise<unknown>) => Promise<void>; openSource: (s: CardSource) => void; onRoundDone: () => void }) {
   // Eine Runde = Reihenfolge beim Start (weniger gut zuerst); Bewertungen gelten sofort, die Runde läuft weiter
   const [round, setRound] = useState<Card[] | null>(null)
   const [index, setIndex] = useState(0)
@@ -249,6 +249,7 @@ function Learn({ name, cards, reload, act, openSource }: { name: string; cards: 
     const last = index + 1 === queue.length
     track('card_reviewed', { bewertung: { known: 'gut', weak: 'weniger_gut', removed: 'verworfen' }[result], stufe: card.level, rundenende: last })
     if (last) {
+      onRoundDone()
       play('done')
       confetti()
     } else if (result === 'known') play('right')

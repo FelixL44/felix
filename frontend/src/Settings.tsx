@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, send, type Settings, type Tree } from './api'
+import { api, send, type Settings, type TrackedEvent, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
+import { StatsInfo } from './Onboarding'
 import { preview, SOUNDS } from './reward'
 
 type Problem = { title: string; help: string }
@@ -245,6 +246,8 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
         </fieldset>
       </Section>
 
+      <Privacy settings={settings} onSaved={onSaved} />
+
       <Section title="Deine Daten">
         <p>
           Alle Dateien liegen als normale Ordner in <code className="rounded bg-gray-100 px-1">{settings.data_dir}</code>. Du kannst sie auch ohne die App im Finder öffnen.
@@ -255,6 +258,48 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       </Section>
       {dialog}
     </div>
+  )
+}
+
+function Privacy({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+  const [events, setEvents] = useState<TrackedEvent[] | null>(null)
+  useEffect(() => {
+    api<TrackedEvent[]>('/events?limit=50').then(setEvents, () => setEvents([]))
+  }, [settings.telemetry])
+  const time = (ts: number) => new Date(ts * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+
+  return (
+    <Section title="Datenschutz">
+      <p>Deine Unterlagen, Mitschriften, Fragen und Antworten verlassen diesen Laptop nie.</p>
+      <label className="flex items-start gap-3">
+        <input
+          type="checkbox"
+          checked={settings.telemetry === true}
+          onChange={(e) => send<Settings>('PUT', '/settings', { telemetry: e.target.checked }).then(onSaved)}
+          className="mt-1 h-4 w-4"
+        />
+        <span>
+          <span className="font-medium">Anonyme Nutzungsstatistik senden</span>
+          <span className="block text-gray-600">Einmal am Tag an PostHog (Server in der EU). Ausschalten löscht, was noch nicht gesendet ist.</span>
+        </span>
+      </label>
+      <StatsInfo />
+      <details>
+        <summary className="cursor-pointer font-medium">Was wird gesendet?</summary>
+        {events?.length ? (
+          <ul className="mt-2 max-h-80 space-y-1 overflow-auto rounded-md bg-gray-50 p-3 font-mono text-xs">
+            {events.map((e, i) => (
+              <li key={i}>
+                <span className="text-gray-500">{time(e.ts)}</span> <span className="font-semibold">{e.name}</span> {JSON.stringify(e.props)}{' '}
+                <span className="text-gray-500">{e.sent ? '✓ gesendet' : '· wartet'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-gray-600">{settings.telemetry ? 'Noch nichts gezählt.' : 'Die Statistik ist aus. Félix zählt nichts mit.'}</p>
+        )}
+      </details>
+    </Section>
   )
 }
 

@@ -3,6 +3,7 @@ import { api, byName, filesFromDrop, quoteOf, send, track, uploadAll, type CardS
 import { Cards } from './Cards'
 import { Chat } from './Chat'
 import { useDialog } from './Dialog'
+import { Feedback, type Question } from './Feedback'
 import { Files } from './Files'
 import { Glossary } from './Glossary'
 import { Inbox } from './Inbox'
@@ -49,6 +50,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState(false)
+  const [feedback, setFeedback] = useState<Question | null>(null) // Félix fragt nach
+  const [answering, setAnswering] = useState(false) // Chat-Antwort läuft
   const { ask, dialog } = useDialog()
   const lastCounts = useRef('')
 
@@ -59,6 +62,8 @@ export default function App() {
       .then((s) => {
         setSettings(s)
         if (!s.onboarded) setOnboarding('hello') // erster Start: Félix stellt sich vor
+        else if (s.telemetry === null) setOnboarding('consent') // nach einem Update: einmal nach der Statistik fragen
+        else askFeedback('start')
       })
       .catch((e) => setError(e.message))
   }, [load])
@@ -118,6 +123,11 @@ export default function App() {
   const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox).sort(byName)
   const inboxCount = tree.files.filter((f) => f.folder_id === tree.inbox).length
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
+
+  /** Ob Félix jetzt nach Rückmeldung fragt, entscheidet das Backend (höchstens 1× pro Woche). */
+  function askFeedback(trigger: 'start' | 'runde') {
+    send<{ question: Question | null }>('POST', '/feedback/prompt', { trigger }).then((r) => r.question && setFeedback(r.question), () => {})
+  }
 
   async function run(action: () => Promise<unknown>) {
     setError(null)
@@ -347,6 +357,8 @@ export default function App() {
                 })
               }}
               openSource={(s) => openSource(s, 'chat', s.n)}
+              onBusy={setAnswering}
+              canRate={settings?.telemetry === true}
             />
           )}
           {view === 'learn' && (
@@ -364,7 +376,7 @@ export default function App() {
                   </button>
                 ))}
               </nav>
-              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={(s) => openSource(s, 'karte')} />}
+              {learnTab === 'cards' && <Cards key={moduleId ?? 'alle'} name={name} tree={tree} moduleId={moduleId} openSource={(s) => openSource(s, 'karte')} onRoundDone={() => askFeedback('runde')} />}
               {learnTab === 'quiz' && (
                 <Quiz
                   key={`${moduleId ?? 'alle'}-${quizChoice}`}
@@ -396,6 +408,10 @@ export default function App() {
           }}
           onClose={() => setOnboarding(null)}
         />
+      )}
+      {/* Nie beim Mitschreiben, in der Abfrage, während einer Antwort oder im Rundgang; wartet sonst, bis es passt */}
+      {feedback && !writing && !onboarding && !answering && !(view === 'learn' && learnTab === 'quiz') && (
+        <Feedback question={feedback} name={name} onClose={() => setFeedback(null)} />
       )}
       {viewing && <Viewer file={viewing.file} page={viewing.page} quote={viewing.quote} onClose={() => setViewing(null)} />}
       {writing && (
