@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { send, type CardSource, type Grade, type QuizQuestion } from './api'
 import { CardEditor } from './Cards'
 import { button } from './Files'
+import { Rich } from './Markdown'
 import { play } from './reward'
 
 type Props = { name: string; moduleId: number | null; choice: boolean; setChoice: (on: boolean) => void; openSource: (s: CardSource) => void }
@@ -158,7 +159,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
 
       {question && (
         <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
-          <p className="text-xl font-medium whitespace-pre-wrap">{question.question}</p>
+          <p className="text-xl font-medium whitespace-pre-wrap"><Rich text={question.question} /></p>
           {options && (
             <ul className="mt-6 space-y-2">
               {options.map((option, i) => {
@@ -174,7 +175,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                       <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current text-sm font-semibold">
                         {state === 'right' ? '✓' : state === 'wrong' ? '✕' : 'ABCD'[i]}
                       </span>
-                      <span>{option}</span>
+                      <span><Rich text={option} /></span>
                     </button>
                   </li>
                 )
@@ -236,7 +237,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                     {VERDICT[result.verdict].text}
                     {result.verdict === 'richtig' && name ? `, ${name}!` : ''}
                   </p>
-                  {result.feedback && <p className="mt-1">{result.feedback}</p>}
+                  {result.feedback && <p className="mt-1"><Rich text={result.feedback} /></p>}
                 </div>
               )}
               {answer.trim() && (
@@ -248,7 +249,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
               <div>
                 <p className="text-sm font-medium text-gray-500">Laut deinen Unterlagen</p>
                 {/* Multiple Choice: die richtige Antwort ist schon markiert, hier steht die Kernaussage dazu */}
-                <p className="text-lg whitespace-pre-wrap">{(options && question.explanation) || question.expected}</p>
+                <p className="text-lg whitespace-pre-wrap"><Rich text={(options && question.explanation) || question.expected} /></p>
                 <button className="mt-2 text-sm text-blue-700 hover:underline" onClick={() => openSource(question.source)}>
                   Quelle: {question.source.label}
                 </button>

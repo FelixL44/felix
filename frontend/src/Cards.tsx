@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, folderPaths, send, type Card, type Job, type CardSource, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
+import { Rich } from './Markdown'
 import { Felix } from './Onboarding'
 import { confetti, play } from './reward'
 
@@ -303,14 +304,14 @@ function Learn({ name, cards, reload, act, openSource }: { name: string; cards: 
           className={`grid cursor-pointer rounded-xl transition-transform duration-500 transform-3d focus-visible:outline-2 focus-visible:outline-blue-500 motion-reduce:transition-none ${shown ? 'rotate-y-180' : ''}`}
         >
           <div className={`${face} flex flex-col`}>
-            <p className="text-xl font-medium whitespace-pre-wrap">{card.front}</p>
+            <p className="text-xl font-medium whitespace-pre-wrap"><Rich text={card.front} /></p>
             <p className="mt-auto pt-8 text-sm text-gray-500">
               Klicken oder <Key>Leertaste</Key>: umdrehen
             </p>
           </div>
           <div className={`${face} rotate-y-180`}>
-            <p className="text-sm whitespace-pre-wrap text-gray-500">{card.front}</p>
-            <p className="mt-3 text-lg whitespace-pre-wrap">{card.back}</p>
+            <p className="text-sm whitespace-pre-wrap text-gray-500"><Rich text={card.front} /></p>
+            <p className="mt-3 text-lg whitespace-pre-wrap"><Rich text={card.back} /></p>
             {card.source && (
               <button
                 tabIndex={shown ? 0 : -1}
@@ -351,8 +352,8 @@ const Key = ({ children }: { children: React.ReactNode }) => (
 function CardRow({ card, openSource, children }: { card: Card; openSource: (s: CardSource) => void; children: React.ReactNode }) {
   return (
     <li className="rounded-lg border border-gray-200 bg-white p-4">
-      <p className="font-medium whitespace-pre-wrap">{card.front}</p>
-      <p className="mt-1 whitespace-pre-wrap text-gray-700">{card.back}</p>
+      <p className="font-medium whitespace-pre-wrap"><Rich text={card.front} /></p>
+      <p className="mt-1 whitespace-pre-wrap text-gray-700"><Rich text={card.back} /></p>
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
         {card.source && (
           <button className="mr-auto text-gray-500 hover:underline" onClick={() => openSource(card.source!)}>
