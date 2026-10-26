@@ -117,7 +117,8 @@ def test_generated_cards_arrive_as_drafts_with_their_page(c, monkeypatch):
     monkeypatch.setattr(jobs, "get_provider", model)
     c.put("/api/settings", json={"chat_model": "qwen2.5:3b", "cards_model": "qwen2.5:7b"})
     job = c.post("/api/cards/generate", json={"file_id": file_id(c), "count": 6}).json()
-    assert wait_for(c, job["id"])["created"] == 3
+    done = wait_for(c, job["id"])
+    assert done["created"] == 3 and done["received"] == 6  # erhalten vs. übrig nach dem Aussortieren
 
     drafts = cards_of(c, status="draft")
     assert [(d["front"], d["page"]) for d in drafts] == [

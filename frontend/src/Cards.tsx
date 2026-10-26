@@ -70,6 +70,8 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
   ]
   const running = jobs.filter((j) => j.status === 'waiting' || j.status === 'running')
   const failed = jobs.filter((j) => j.status === 'error')
+  // Weniger als gewünscht: sagen, warum, statt sie suchen zu lassen (Pilot: „5 bestellt, nur eine kam“)
+  const short = jobs.find((j) => j.status === 'done' && j.created < j.count)
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -102,6 +104,12 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
           Félix erstellt Karten aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf die vorige Datei)' : ''}
         </p>
       ))}
+      {short && (
+        <p role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
+          Aus „{short.file}“ sind {short.created} von {short.count} Karten übrig geblieben. Doppelte oder unbrauchbare Vorschläge hat Félix
+          aussortiert; du findest die Karten unter „Vorschläge“.
+        </p>
+      )}
       {failed.map((j) => (
         <p key={j.id} role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
           Karten aus „{j.file}“ konnten nicht erstellt werden: {j.error}

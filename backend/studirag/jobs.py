@@ -54,9 +54,12 @@ def _run(app: FastAPI, job: dict, work: Callable[[dict], int]) -> None:
             job["status"] = "done"
             seconds = time.monotonic() - began
             if job["kind"] == "cards":
-                app.state.track("cards_generated", vorgeschlagen=job["created"], gewuenscht=job["count"], dauer_s=seconds)
+                app.state.track(
+                    "cards_generated", vorgeschlagen=job["created"], erhalten=job.get("received", 0),
+                    gewuenscht=job["count"], dauer_s=seconds,
+                )  # fmt: skip
             else:
-                app.state.track("glossary_generated", anzahl=job["created"], dauer_s=seconds)
+                app.state.track("glossary_generated", anzahl=job["created"], erhalten=job.get("received", 0), dauer_s=seconds)
         except (ProviderError, UserError) as e:
             job["status"], job["error"] = "error", str(e)
             if isinstance(e, ProviderError):
@@ -138,7 +141,9 @@ def over_file(
         provider, created = get_provider(settings), 0
         for batch, n in zip(picked, wanted):
             messages = [{"role": "system", "content": prompt.format(n=n)}, {"role": "user", "content": sections(job["file"], batch)}]
-            for item in provider.complete_json(model, messages, schema).get(key, [])[:n]:
+            items = provider.complete_json(model, messages, schema).get(key, [])[:n]
+            job["received"] = job.get("received", 0) + len(items)  # vom Modell geliefert, vor dem Aussortieren
+            for item in items:
                 if FOREIGN_SCRIPT.search(json.dumps(item, ensure_ascii=False)):
                     continue  # ins Chinesische gerutscht
                 number = item.get("abschnitt")
