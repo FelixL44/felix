@@ -126,14 +126,14 @@ EVENTS: dict[str, dict[str, Callable]] = {
     "source_clicked": {"herkunft": choice("chat", "suche", "karte", "glossar", "abfrage"), "position": _int},
     "answer_rated": {"bewertung": choice("up", "down"), "grund": choice("falsch", "unvollstaendig", "falsche_quelle", "zu_langsam", "sprache")},
     "search": {"treffer": _int},
-    "cards_generated": {"vorgeschlagen": _int, "gewuenscht": _int, "dauer_s": _float},
+    "cards_generated": {"vorgeschlagen": _int, "erhalten": _int, "gewuenscht": _int, "dauer_s": _float},  # erhalten: vor dem Aussortieren
     "card_draft": {"aktion": choice("uebernommen", "verworfen")},
     "card_reviewed": {"bewertung": choice("gut", "weniger_gut", "verworfen"), "stufe": _int, "rundenende": _bool},
     "quiz_answered": {
         "art": choice("mc", "frei"), "ergebnis": choice("richtig", "teilweise", "falsch", "weiss_nicht"),
         "wartezeit_s": _float, "bewertung_s": _float,
     },
-    "glossary_generated": {"anzahl": _int, "dauer_s": _float},
+    "glossary_generated": {"anzahl": _int, "erhalten": _int, "dauer_s": _float},
     "note_finished": {"zeichen": _int, "mit_folien": _bool, "folienverweise": _int},
     "inbox_sorted": {"wahl": choice("vorschlag1", "vorschlag2", "anders", "alle"), "anzahl": _int},
     "error": {"code": ERROR, "ort": PLACE},

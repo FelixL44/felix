@@ -63,7 +63,8 @@ export type Job = {
   module_id: number
   status: 'waiting' | 'running' | 'done' | 'error'
   error: string | null
-  created: number
+  created: number // übrig nach dem Aussortieren (doppelt, leer, chinesisch)
+  count: number // gewünscht
 }
 export type ChatEvent =
   | { type: 'sources'; sources: Source[] }

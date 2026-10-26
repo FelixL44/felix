@@ -333,6 +333,7 @@ function Answer({ message, canRate, onSource, onSaveCard }: { message: Message; 
       {onSaveCard && message.content && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {canRate && !message.error && <Rating />}
+          <CopyButton text={[message.content, cited.length ? `Quellen:\n${cited.map((s) => `[${s.n}] ${s.label}`).join('\n')}` : ''].filter(Boolean).join('\n\n')} />
           <button onClick={onSaveCard} className="text-gray-500 hover:text-blue-700 hover:underline">
             Als Karteikarte speichern
           </button>
@@ -345,6 +346,31 @@ function Answer({ message, canRate, onSource, onSaveCard }: { message: Message; 
         </details>
       )}
     </div>
+  )
+}
+
+/** Kopiert die Antwort samt Quellen. Nötig, weil das App-Fenster (pywebview) das Rechtsklick-Menü ganz ausblendet. */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      // Ältere WebKit-Fenster ohne Zwischenablage-API: über ein verstecktes Textfeld
+      const area = document.createElement('textarea')
+      area.value = text
+      document.body.append(area)
+      area.select()
+      document.execCommand('copy')
+      area.remove()
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+  return (
+    <button onClick={copy} className="text-gray-500 hover:text-blue-700 hover:underline">
+      {copied ? 'Kopiert ✓' : 'Kopieren'}
+    </button>
   )
 }
 
