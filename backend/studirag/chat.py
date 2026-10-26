@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api")
 
 SOURCES = 5  # Stellen je Antwort: 5 × ~500 Tokens + Verlauf passen gut in num_ctx 8192
 FAST_SOURCES = 3  # Schnellmodus: Wartezeit bis zum ersten Wort wächst mit der Länge der Quellen
-HISTORY = 6  # letzte Nachrichten als Kontext für Rückfragen
+HISTORY = 2  # nur die vorige Frage zählt (für Suche und Prompt), frühere Antworten nicht
 NEW_TITLE = "Neuer Chat"
 NOTHING_FOUND = "Dazu habe ich in deinen Unterlagen nichts gefunden."
 SYSTEM = f"""Du bist ein Lernassistent für eine Psychologie-Studentin. Du beantwortest Fragen ausschließlich \
@@ -50,14 +50,13 @@ FAST_RULE = "\n- Antworte in höchstens 3 Sätzen."
 
 def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False) -> list[dict]:
     context = "\n\n".join(f"[{s['n']}] {s['label']}\n{s['text']}" for s in sources)
-    # shortcut: frühere Antworten gekürzt statt Tokens zu zählen; reicht bei HISTORY=6 für num_ctx 8192
-    past = [{"role": m["role"], "content": m["content"][:1500]} for m in history]
+    # Frühere Antworten bewusst nicht mitschicken: qwen2.5:7b schrieb sie bei neuen Fragen ab und ergänzte Wissen von
+    # außen (Pilot 25.10.2026; Testdaten, je 5 Läufe: Wiederholung 3 → 0, erfundene Formel 5 → 0, Rückfragen 8/10 → 10/10)
     previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
     # Die vorige Frage ausdrücklich nennen: Ohne sie erkannte qwen2.5:7b Rückfragen nicht (getestet)
     asked = f"Vorige Frage: {previous}\nFrage: {question}" if previous else f"Frage: {question}"
     return [
         {"role": "system", "content": SYSTEM + (FAST_RULE if fast else "")},
-        *past,
         # Sprache auch ganz am Ende: kleine Modelle halten sich am stärksten an das zuletzt Gelesene (Qwen → Chinesisch)
         {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}\n\nAntworte auf Deutsch."},
     ]

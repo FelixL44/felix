@@ -113,13 +113,14 @@ def test_fast_mode_uses_fewer_sources_and_short_answers(c, llm):
     assert "höchstens 3 Sätzen" not in llm.calls[0][1][0]["content"] and "[5]" in llm.calls[0][1][-1]["content"]
 
 
-def test_follow_up_question_sees_the_conversation(c, llm):
+def test_follow_up_question_sees_the_previous_question_but_not_the_answer(c, llm):
+    """Frühere Antworten im Prompt schrieb qwen2.5:7b bei neuen Fragen einfach ab (Pilot 25.10.2026)."""
     chat_id = new_chat(c)["id"]
     ask(c, chat_id, "Ab wann gibt es Objektpermanenz?")
     ask(c, chat_id, "Und wer hat das kritisiert?")
     _, messages = llm.calls[1]
-    assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
-    assert messages[1]["content"] == "Ab wann gibt es Objektpermanenz?"
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert "mit etwa acht Monaten" not in messages[-1]["content"]  # die vorige Antwort der Attrappe
     assert "Vorige Frage: Ab wann gibt es Objektpermanenz?\nFrage: Und wer hat das kritisiert?" in messages[-1]["content"]
 
 
