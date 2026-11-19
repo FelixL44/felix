@@ -8,7 +8,7 @@ Date: 2026-11-19
 - Reuse SQLite, LanceDB, the existing React components and the current streaming protocol.
 - Preserve existing files, chat histories and module/folder chat behavior.
 - Do not commit, push, or create a pull request. The user runs the Git/GitHub commands.
-- Selected-file chat and saving answers as notes are implemented. The remaining four improvements stay planned.
+- Selected-file chat, saving answers as notes and incomplete-output detection are implemented. The remaining three improvements stay planned.
 
 ## 1. Chat with selected files — implemented
 
@@ -73,11 +73,30 @@ Date: 2026-11-19
 - Browser access was checked again but the browser host remains unavailable; visual Safari/pywebview and target-hardware checks are pending.
 - Manual checks are listed in `TESTEN.md`: verify the selected module and note name, cancel without creating a file, review/edit the saved note, and confirm “Fertig” indexes it while the original chat stays intact.
 
-## 3. Detect incomplete model output — planned
+## 3. Detect incomplete model output — implemented
 
 - Inspect termination metadata from Ollama and OpenAI-compatible providers.
 - Preserve partial chat answers with a clear warning; reject incomplete structured generation.
 - Add provider tests for normal completion, generation limits and empty output.
+
+### Implementation
+
+- Check Ollama's `done`/`done_reason` and OpenAI-compatible `finish_reason`/`[DONE]` before treating a stream as successful.
+- Turn generation limits, filtered/non-text responses, missing completion markers and transport interruptions into readable `ProviderError` messages.
+- Reuse the chat's existing error event and persisted interruption warning; retain received text and source references.
+- Reject incomplete structured responses before parsing their content, including responses that contain valid JSON despite a generation-limit signal.
+- Reject empty replies and JSON values that are not objects. Keep normal completions without optional finish-reason metadata compatible.
+- Add mocked provider tests and integration checks through chat and learning jobs. Keep all test content synthetic and local.
+- Protocol references: [Ollama chat](https://docs.ollama.com/api/chat), [Chat Completions streaming](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events).
+
+### Results (2026-11-19)
+
+- Focused provider/chat/learning/settings checks: **138 passed, 5 slow tests deselected**. Full backend suite after final changes: **264 passed, 5 skipped**, including real Docling/OCR, outside the sandbox for loopback and Apple Vision support.
+- Added mocked coverage for both protocols: normal/optional termination metadata, generation limits, final chunks containing text, EOF and transport interruptions, empty/whitespace-only replies, malformed JSON, non-object JSON, early cancellation and resource cleanup.
+- Integration checks prove partial chat text and sources remain saved with an interruption warning, while empty replies save no messages. Incomplete but syntactically valid JSON cannot create cards/glossary entries or become a quiz question/grade.
+- The existing frontend error display and saved chat warnings are reused. No frontend, dependency or database changes were needed; frontend checks were not rerun for this backend-only feature.
+- `git diff --check` passed. No commits, pushes or pull requests were created; unrelated pre-existing edits remain untouched.
+- Live Ollama/provider and target-hardware checks remain pending. Successful termination metadata cannot identify omissions in an otherwise normally completed answer.
 
 ## 4. Enforce local-only processing — planned
 

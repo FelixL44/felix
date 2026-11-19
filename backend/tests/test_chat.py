@@ -1,12 +1,15 @@
 """Chat: Ablauf, Prompt, Quellen, Verlauf, Fehler. Das Sprachmodell ist eine Attrappe."""
 
 import json
+from unittest.mock import Mock
 
+import httpx
 import pytest
 
 from conftest import folder, upload
 from studirag import chat, providers, search
 from studirag.providers import ProviderError
+from test_providers import lines
 
 pytestmark = pytest.mark.usefixtures("paragraphs_as_pages")
 
@@ -201,6 +204,34 @@ def test_error_during_answer_keeps_the_partial_answer(c, llm):
     assert "Arbeitsspeicher" in events[-1]["detail"]
     answer = c.get(f"/api/chats/{chat_id}").json()["messages"][1]["content"]
     assert answer.startswith("Objektpermanenz entsteht") and "(Antwort abgebrochen" in answer
+
+
+@pytest.mark.parametrize("server", ["ollama", "openai"])
+@pytest.mark.parametrize("outcome", ["length", "empty", "whitespace", "interrupted"])
+def test_incomplete_provider_output_never_becomes_a_successful_chat(c, monkeypatch, server, outcome):
+    c.put("/api/settings", json={"provider": server, "openai_url": "http://127.0.0.1:1234/v1"})
+    monkeypatch.setattr(chat, "get_provider", providers.get_provider)
+    monkeypatch.setattr(providers.Ollama, "thinks", lambda *args: False)
+    texts = [] if outcome == "empty" else [" \n\t"] if outcome == "whitespace" else ["Objektpermanenz entsteht [1], aber"]
+    wire = lines(server, texts,
+                 reason="length" if outcome == "length" else "stop", terminal=outcome != "interrupted")
+    response = httpx.Response(200, text="\n".join(wire) + "\n")
+    monkeypatch.setattr(providers, "_open_stream", lambda *args: (Mock(), response))
+    chat_id = new_chat(c)["id"]
+    events = ask(c, chat_id, "Was ist Objektpermanenz?")
+    assert events[0]["sources"] and events[-1]["type"] == "error"
+    assert not any(e["type"] == "done" for e in events)
+    saved = c.get(f"/api/chats/{chat_id}").json()
+    if outcome in ("empty", "whitespace"):
+        assert [e["type"] for e in events] == ["sources", "error"]
+        assert saved["messages"] == [] and saved["title"] == "Neuer Chat"
+    else:
+        assert [e["type"] for e in events] == ["sources", "token", "error"]
+        assert [m["role"] for m in saved["messages"]] == ["user", "assistant"]
+        answer = saved["messages"][1]
+        assert answer["content"].startswith("Objektpermanenz entsteht [1], aber")
+        assert answer["content"].endswith(f"(Antwort abgebrochen: {events[-1]['detail']})")
+        assert answer["sources"] == events[0]["sources"]
 
 
 def test_warmup_loads_the_model_of_the_area_in_the_background(c, monkeypatch):

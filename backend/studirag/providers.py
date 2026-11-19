@@ -17,6 +17,8 @@ TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts 
 FOREIGN_SCRIPT = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
 EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
+INCOMPLETE_REPLY = "Die Antwort wurde nicht vollständig übertragen. Bitte noch einmal versuchen."
+EMPTY_REPLY = "Das Modell hat keine Antwort geliefert. Bitte noch einmal versuchen."
 
 
 class ProviderError(Exception):
@@ -82,6 +84,13 @@ def _fail(client: httpx.Client, response: httpx.Response) -> str:
         client.close()
 
 
+def _check_finish(reason: str | None) -> None:
+    if reason in ("length", "max_tokens"):
+        raise ProviderError("Das Modell hat sein Ausgabelimit erreicht. Die Antwort ist unvollständig. Bitte die Frage oder den Auftrag verkürzen und erneut versuchen.")
+    if reason in ("content_filter", "tool_calls", "function_call"):
+        raise ProviderError("Das Modell hat die Textantwort nicht vollständig ausgegeben. Bitte noch einmal versuchen.")
+
+
 class Ollama:
     def __init__(self, settings: dict):
         self.url, self.settings = settings["ollama_url"].rstrip("/"), settings
@@ -121,15 +130,31 @@ class Ollama:
             raise ProviderError(f"Ollama meldet einen Fehler: {_fail(client, response)}")
 
         def tokens():
+            finished = has_text = False
+            pending = ""  # Leerraum vor dem ersten Wort noch nicht als Antwort speichern.
             try:
                 for line in response.iter_lines():
                     if not line:
                         continue
-                    data = json.loads(line)
+                    data = _parse_json(line)
                     if "error" in data:  # z. B. zu wenig Arbeitsspeicher mitten in der Antwort
                         raise ProviderError(f"Ollama meldet einen Fehler: {data['error']}")
-                    if text := data.get("message", {}).get("content"):  # message.thinking wird nicht gezeigt
-                        yield text
+                    if text := (data.get("message") or {}).get("content"):  # message.thinking wird nicht gezeigt
+                        pending += text
+                        if has_text or pending.strip():
+                            has_text = True
+                            text, pending = pending, ""
+                            yield text
+                    if data.get("done"):
+                        _check_finish(data.get("done_reason"))
+                        finished = True
+                        break
+                if not finished:
+                    raise ProviderError(INCOMPLETE_REPLY)
+                if not has_text:
+                    raise ProviderError(EMPTY_REPLY)
+            except httpx.TransportError:
+                raise ProviderError(INCOMPLETE_REPLY) from None
             finally:
                 response.close()
                 client.close()
@@ -155,14 +180,21 @@ class Ollama:
             raise ProviderError(f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}")
         if r.status_code != 200:
             raise ProviderError(f"Ollama meldet einen Fehler: {r.text[:300]}")
-        return _parse_json(r.json().get("message", {}).get("content", ""))
+        data = _parse_json(r.text)
+        _check_finish(data.get("done_reason"))
+        if data.get("done") is False:
+            raise ProviderError(INCOMPLETE_REPLY)
+        return _parse_json((data.get("message") or {}).get("content"))
 
 
-def _parse_json(text: str) -> dict:
+def _parse_json(text: str | None) -> dict:
     try:
-        return json.loads(text)
-    except ValueError:
+        data = json.loads(text)
+    except (ValueError, TypeError):
         raise ProviderError("Das Modell hat keine lesbare Antwort geliefert. Bitte noch einmal versuchen.") from None
+    if not isinstance(data, dict) or not data:
+        raise ProviderError("Das Modell hat keine lesbare Antwort geliefert. Bitte noch einmal versuchen.")
+    return data
 
 
 class OpenAICompatible:
@@ -197,13 +229,37 @@ class OpenAICompatible:
             raise self._error(response.status_code, _fail(client, response))
 
         def tokens():
+            finished = has_text = False
+            pending = ""
             try:
                 for line in response.iter_lines():  # Server-Sent Events: „data: {…}“, Ende mit „data: [DONE]“
-                    if not line.startswith("data: ") or line == "data: [DONE]":
+                    if not line.startswith("data:"):
                         continue
-                    choices = json.loads(line[6:]).get("choices") or [{}]
-                    if text := choices[0].get("delta", {}).get("content"):
-                        yield text
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        finished = True
+                        break
+                    data = _parse_json(payload)
+                    if "error" in data:
+                        raise ProviderError("Der Server meldet einen Fehler während der Antwort. Bitte noch einmal versuchen.")
+                    choices = data.get("choices") or [{}]
+                    if text := (choices[0].get("delta") or {}).get("content"):
+                        pending += text
+                        if has_text or pending.strip():
+                            has_text = True
+                            text, pending = pending, ""
+                            yield text
+                    reason = choices[0].get("finish_reason")
+                    _check_finish(reason)
+                    if reason is not None:
+                        finished = True
+                        break
+                if not finished:
+                    raise ProviderError(INCOMPLETE_REPLY)
+                if not has_text:
+                    raise ProviderError(EMPTY_REPLY)
+            except httpx.TransportError:
+                raise ProviderError(INCOMPLETE_REPLY) from None
             finally:
                 response.close()
                 client.close()
@@ -224,7 +280,9 @@ class OpenAICompatible:
             raise ProviderError(f"Der Server unter {self.url} ist nicht erreichbar.") from None
         if r.status_code != 200:
             raise self._error(r.status_code, r.text[:300])
-        return _parse_json(r.json()["choices"][0]["message"]["content"])
+        choice = (_parse_json(r.text).get("choices") or [{}])[0]
+        _check_finish(choice.get("finish_reason"))
+        return _parse_json((choice.get("message") or {}).get("content"))
 
 
 PROVIDERS = {"ollama": Ollama, "openai": OpenAICompatible}

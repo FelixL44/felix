@@ -55,6 +55,9 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
   ein Klick öffnet die Datei an der Stelle, und die Stelle ist gelb markiert (bei eingescannten PDFs nur die Seite).
 - **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
 - Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
+- Bricht das Modell wegen seines Ausgabelimits ab oder endet die Übertragung vom Modell zu früh, zeigt Félix eine Warnung.
+  Eine schon begonnene Antwort bleibt mit Abbruchhinweis und Quellen im Chat erhalten. Versuche eine kürzere Frage.
+  Leere Antworten werden als Fehler gemeldet; unvollständige Modellausgaben für Karten, Glossar und Abfragen werden verworfen.
 - **Als Notiz speichern** unter einer fertigen Antwort: Modul und Namen wählen. Frage, Antwort und Quellen landen als
   Markdown-Datei im Ordner „Notizen“, mit dem Hinweis „KI-generiert“. Die Notiz öffnet sich zum Prüfen und Bearbeiten;
   erst mit **Fertig** liest Félix sie für die Suche und Lernfunktionen ein. Der ursprüngliche Chat bleibt erhalten.
