@@ -60,8 +60,8 @@ def c(client, llm):
     return client
 
 
-def new_chat(c, folder_id=None):
-    r = c.post("/api/chats", json={"folder_id": folder_id})
+def new_chat(c, folder_id=None, file_ids=None):
+    r = c.post("/api/chats", json={"folder_id": folder_id, "file_ids": file_ids})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -272,3 +272,141 @@ def test_every_answer_is_counted_without_its_text(c, llm):
     assert answers[0]["fehler"] and "erstes_wort_ms" not in answers[0]
     assert {"code": "modell_nicht_erreichbar", "ort": "chat"} in [e["props"] for e in events if e["name"] == "error"]
     assert "Objektpermanenz" not in json.dumps(events, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("names", [["bindung.pptx"], ["bindung.pptx", "milgram.txt"]])
+def test_selected_files_limit_sources_and_follow_up_prompts(c, llm, names):
+    files = c.get("/api/tree").json()["files"]
+    ids = [f["id"] for f in files if f["name"] in names]
+    selected = new_chat(c, file_ids=ids + ids)  # Doppelte IDs sind dieselbe Auswahl.
+    assert selected["file_ids"] == sorted(ids)
+    for question in ("Objektpermanenz Milgram Fremde Situation?", "Und wann?"):
+        sources = ask(c, selected["id"], question)[0]["sources"]
+        assert {s["file_id"] for s in sources} == set(ids)
+        assert "Objektpermanenz entwickelt sich" not in llm.calls[-1][1][-1]["content"]
+    assert c.get(f"/api/chats/{selected['id']}").json()["file_ids"] == sorted(ids)
+    assert c.get("/api/chats").json()[0]["file_ids"] == sorted(ids)
+
+
+def test_file_selection_is_persisted_in_sqlite(c):
+    from studirag.db import connect
+    from studirag.storage import Store
+
+    file_id = c.get("/api/tree").json()["files"][0]["id"]
+    selected = new_chat(c, file_ids=[file_id])
+    conn = connect(c.app.state.db_path)
+    try:
+        assert chat._chat(Store(conn, c.app.state.modules_dir), selected["id"])["file_ids"] == [file_id]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("ids", [[], [0], [-1], [True], ["1"], [1.5]])
+def test_invalid_file_selections_are_rejected(c, ids):
+    existing = new_chat(c)
+    assert c.post("/api/chats", json={"file_ids": ids}).status_code == 422
+    assert c.patch(f"/api/chats/{existing['id']}", json={"file_ids": ids}).status_code == 422
+    assert c.get(f"/api/chats/{existing['id']}").json()["file_ids"] is None
+
+
+def test_unknown_and_unindexed_files_cannot_be_selected(c):
+    assert c.post("/api/chats", json={"file_ids": [99999]}).status_code == 404
+    pending = c.post(
+        "/api/files", files=[("files", ("neu.txt", b"Noch nicht eingelesen"))],
+        data={"folder_id": folder(c, "Skript")},
+    ).json()["ids"][0]
+    r = c.post("/api/chats", json={"file_ids": [pending]})
+    assert r.status_code == 400 and "noch nicht durchsuchbar" in r.json()["detail"]
+
+
+def test_selection_must_stay_inside_the_module_or_folder(c):
+    files = {f["name"]: f["id"] for f in c.get("/api/tree").json()["files"]}
+    module = folder(c, "Entwicklungspsychologie")
+    script = folder(c, "Skript")
+    for scope, file_id in ((module, files["milgram.txt"]), (script, files["bindung.pptx"])):
+        r = c.post("/api/chats", json={"folder_id": scope, "file_ids": [file_id]})
+        assert r.status_code == 400 and "Modul oder Ordner" in r.json()["detail"]
+    selected = new_chat(c, module, [files["bindung.pptx"]])
+    r = c.patch(f"/api/chats/{selected['id']}", json={"title": "Nicht speichern", "folder_id": script})
+    assert r.status_code == 400
+    saved = c.get(f"/api/chats/{selected['id']}").json()
+    assert saved["folder_id"] is None and saved["title"] == "Neuer Chat"
+
+
+def test_selection_can_be_changed_or_explicitly_cleared(c):
+    ids = [f["id"] for f in c.get("/api/tree").json()["files"]]
+    selected = new_chat(c, file_ids=[ids[0]])
+    changed = c.patch(f"/api/chats/{selected['id']}", json={"file_ids": [ids[1]]}).json()
+    assert changed["file_ids"] == [ids[1]]
+    assert {s["file_id"] for s in ask(c, selected["id"], "Objektpermanenz?")[0]["sources"]} == {ids[1]}
+    assert c.patch(f"/api/chats/{selected['id']}", json={"file_ids": None}).json()["file_ids"] is None
+    assert {s["file_id"] for s in ask(c, selected["id"], "Objektpermanenz Milgram?")[0]["sources"]} == set(ids)
+
+
+def test_deleting_selected_file_never_broadens_scope_even_when_id_is_reused(c, llm, monkeypatch):
+    file_id = max(f["id"] for f in c.get("/api/tree").json()["files"])
+    selected = new_chat(c, file_ids=[file_id])
+    assert c.delete(f"/api/files/{file_id}").status_code == 200
+    upload(c, {"Sozialpsychologie/Notizen/ersatz.txt": "Milgram aus einer anderen Datei"})
+    assert next(f["id"] for f in c.get("/api/tree").json()["files"] if f["name"] == "ersatz.txt") == file_id
+    assert c.get(f"/api/chats/{selected['id']}").json()["file_ids"] == []
+
+    def no_embedding(texts):
+        pytest.fail("Leere Dateiauswahl darf weder Suchmodell noch Chatmodell aufrufen.")
+
+    monkeypatch.setattr(c.app.state, "embed", no_embedding)
+    events = ask(c, selected["id"], "Milgram?")
+    assert events[0]["sources"] == [] and "ausgewählten Dateien" in events[1]["text"]
+    assert llm.calls == []
+
+
+def test_deleting_one_of_several_selected_files_keeps_the_others(c):
+    ids = [f["id"] for f in c.get("/api/tree").json()["files"]]
+    selected = new_chat(c, file_ids=ids[:2])
+    c.delete(f"/api/files/{ids[0]}")
+    assert c.get(f"/api/chats/{selected['id']}").json()["file_ids"] == [ids[1]]
+    assert {s["file_id"] for s in ask(c, selected["id"], "Objektpermanenz?")[0]["sources"]} == {ids[1]}
+
+
+def test_selected_file_follows_renames_and_moves_within_scope(c):
+    file_id = next(f["id"] for f in c.get("/api/tree").json()["files"] if f["name"] == "piaget.txt")
+    selected = new_chat(c, folder(c, "Entwicklungspsychologie"), [file_id])
+    assert c.patch(f"/api/files/{file_id}", json={"name": "umbenannt.txt", "folder_id": folder(c, "Folien")}).status_code == 200
+    sources = ask(c, selected["id"], "Objektpermanenz?")[0]["sources"]
+    assert {s["file_id"] for s in sources} == {file_id}
+    assert {s["file"] for s in sources} == {"umbenannt.txt"}
+
+
+def test_selected_file_moved_outside_scope_does_not_broaden_search(c, llm):
+    file_id = next(f["id"] for f in c.get("/api/tree").json()["files"] if f["name"] == "piaget.txt")
+    selected = new_chat(c, folder(c, "Skript"), [file_id])
+    assert c.patch(f"/api/files/{file_id}", json={"folder_id": folder(c, "Notizen")}).status_code == 200
+    events = ask(c, selected["id"], "Objektpermanenz?")
+    assert events[0]["sources"] == [] and llm.calls == []
+
+
+def test_selected_file_pending_reindex_is_not_used(c, llm):
+    file_id = c.get("/api/tree").json()["files"][0]["id"]
+    selected = new_chat(c, file_ids=[file_id])
+    assert c.post(f"/api/files/{file_id}/retry").status_code == 200
+    events = ask(c, selected["id"], "Objektpermanenz?")
+    assert events[0]["sources"] == [] and llm.calls == []
+
+
+def test_migration_keeps_existing_chats_and_messages_unrestricted(tmp_path):
+    from studirag.db import MIGRATIONS, connect, migrate
+
+    conn = connect(tmp_path / "old.db")
+    try:
+        for number, sql in enumerate(MIGRATIONS[:-1], start=1):
+            conn.executescript(f"{sql}; PRAGMA user_version = {number};")
+        conn.execute("INSERT INTO chats (id, title) VALUES (1, 'Vorhandener Chat')")
+        conn.execute("INSERT INTO messages (chat_id, role, content) VALUES (1, 'user', 'Alte Frage')")
+        conn.commit()
+        migrate(conn)
+        migrate(conn)  # Ein zweiter Start verändert die Daten nicht.
+        assert conn.execute("SELECT title, files_only FROM chats").fetchone()[:] == ("Vorhandener Chat", 0)
+        assert conn.execute("SELECT content FROM messages").fetchone()[0] == "Alte Frage"
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        conn.close()

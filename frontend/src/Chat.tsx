@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, folderPaths, send, streamChat, track, type ChatRow, type Message, type Source, type Tree } from './api'
-import { CardEditor } from './Cards'
+import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
 import { Felix } from './Onboarding'
@@ -9,6 +9,7 @@ type Props = {
   tree: Tree
   name: string
   moduleId: number | null
+  initialFileId: number | null
   openSource: (s: Source) => void
   fastMode: boolean
   setFastMode: (on: boolean) => void
@@ -16,12 +17,13 @@ type Props = {
   canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
 }
 
-export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, onBusy, canRate }: Props) {
+export function Chat({ tree, name, moduleId, initialFileId, openSource, fastMode, setFastMode, onBusy, canRate }: Props) {
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [scope, setScope] = useState('') // '' = ganzes Modul bzw. alle Module
+  const [selectedFiles, setSelectedFiles] = useState<number[] | null>(initialFileId === null ? null : [initialFileId])
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     onBusy(busy)
@@ -53,8 +55,10 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
 
   async function openChat(id: number) {
     setError(null)
+    const loaded = await api<ChatRow & { messages: Message[] }>(`/chats/${id}`)
     setChatId(id)
-    setMessages((await api<{ messages: Message[] }>(`/chats/${id}`)).messages)
+    setMessages(loaded.messages)
+    setChats((all) => all.map((c) => c.id === id ? loaded : c))
   }
 
   async function removeChat(chat: ChatRow) {
@@ -68,6 +72,8 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
     setChatId(null)
     setMessages([])
     setError(null)
+    setScope('')
+    setSelectedFiles(null)
   }
 
   function update(change: (last: Message) => Message) {
@@ -76,7 +82,7 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
 
   async function submit() {
     const content = input.trim()
-    if (!content || busy) return
+    if (!content || busy || (chatId === null && selectedFiles?.length === 0)) return
     setBusy(true)
     setError(null)
     setInput('')
@@ -87,8 +93,10 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
     try {
       let id = chatId
       if (id === null) {
-        id = (await send<ChatRow>('POST', '/chats', { folder_id: scope ? Number(scope) : moduleId })).id
+        const created = await send<ChatRow>('POST', '/chats', { folder_id: scope ? Number(scope) : moduleId, file_ids: selectedFiles })
+        id = created.id
         setChatId(id)
+        setChats((all) => [created, ...all])
       }
       setMessages((m) => [...m, { role: 'user', content }, { role: 'assistant', content: '' }])
       await streamChat(id, content, (e) => {
@@ -122,6 +130,9 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
   }
 
   const current = chats.find((c) => c.id === chatId)
+  const options = fileOptions(tree, current ? current.folder_id ?? current.module_id : scope ? Number(scope) : moduleId)
+  const availableFiles = new Set(options.map((o) => Number(o.value)))
+  const fileNames = new Map(tree.files.map((f) => [f.id, `${paths.get(f.folder_id)} / ${f.name}`]))
   const scopeLabel = current
     ? current.folder_id
       ? `Ordner ${paths.get(current.folder_id)}`
@@ -131,17 +142,18 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
   return (
     <div className="flex h-full min-h-0 gap-6">
       <aside className="flex w-60 shrink-0 flex-col">
-        <button onClick={newChat} className="mb-3 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700">
+        <button disabled={busy} onClick={newChat} className="mb-3 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
           + Neuer Chat
         </button>
         <nav aria-label="Chats" className="min-h-0 flex-1 overflow-auto">
           {chats.length === 0 && <p className="px-2 text-sm text-gray-500">Noch keine Chats in „{moduleName}“.</p>}
           {chats.map((c) => (
             <div key={c.id} className={`group flex items-center rounded-md ${c.id === chatId ? 'bg-blue-50' : 'hover:bg-gray-100'}`}>
-              <button onClick={() => openChat(c.id)} aria-current={c.id === chatId} className="min-w-0 flex-1 truncate px-3 py-2 text-left">
+              <button disabled={busy} onClick={() => openChat(c.id).catch((e) => setError(e.message))} aria-current={c.id === chatId} className="min-w-0 flex-1 truncate px-3 py-2 text-left disabled:opacity-50">
                 {c.title}
               </button>
               <button
+                disabled={busy}
                 onClick={() => removeChat(c)}
                 aria-label={`Chat „${c.title}“ löschen`}
                 className="px-2 text-gray-400 opacity-0 hover:text-red-700 group-hover:opacity-100 focus:opacity-100"
@@ -164,11 +176,14 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
             Schnellmodus
           </label>
           {current ? (
-            <span className="text-sm text-gray-500">Sucht in: {scopeLabel}</span>
+            <span className="text-sm text-gray-500">Sucht in: {current.file_ids === null ? scopeLabel : `${current.file_ids.length} ausgewählten ${current.file_ids.length === 1 ? 'Datei' : 'Dateien'}`}</span>
           ) : (
             <label className="flex items-center gap-2 text-sm text-gray-600">
               Suchen in
-              <select value={scope} onChange={(e) => setScope(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1">
+              <select value={scope} disabled={busy} onChange={(e) => {
+                setScope(e.target.value)
+                setSelectedFiles(null)
+              }} className="rounded-md border border-gray-300 px-2 py-1">
                 <option value="">{moduleId === null ? 'allen Modulen' : `ganz „${moduleName}“`}</option>
                 {folderOptions.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -179,6 +194,43 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
             </label>
           )}
         </header>
+
+        {chatId === null && (
+          <div className="border-b border-gray-200 px-5 py-3 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" disabled={busy} checked={selectedFiles !== null} onChange={(e) => setSelectedFiles(e.target.checked ? [] : null)} />
+              Nur ausgewählte Dateien verwenden
+            </label>
+            {selectedFiles !== null && (
+              <fieldset disabled={busy} className="mt-2">
+                <legend className="mb-1 text-gray-600">Wähle mindestens eine eingelesene Datei. Die Auswahl gilt für diesen Chat.</legend>
+                <div className="max-h-40 space-y-1 overflow-auto">
+                  {options.map((o) => {
+                    const id = Number(o.value)
+                    return (
+                      <label key={id} className="flex items-start gap-2 py-1">
+                        <input type="checkbox" className="mt-0.5" checked={selectedFiles.includes(id)} onChange={(e) => setSelectedFiles(e.target.checked ? [...selectedFiles, id] : selectedFiles.filter((i) => i !== id))} />
+                        {fileNames.get(id)}
+                      </label>
+                    )
+                  })}
+                </div>
+                {options.length === 0 && <p className="text-gray-500">Hier gibt es noch keine eingelesenen Dateien.</p>}
+              </fieldset>
+            )}
+          </div>
+        )}
+        {current && current.file_ids !== null && (
+          <div className="border-b border-gray-200 px-5 py-3 text-sm text-gray-600">
+            <details>
+              <summary className="cursor-pointer">Ausgewählte Dateien ansehen</summary>
+              <ul className="mt-1 max-h-32 overflow-auto">
+                {current.file_ids.map((id) => <li key={id}>{fileNames.get(id) ?? 'Gelöschte Datei'}{!availableFiles.has(id) && ' (hier nicht durchsuchbar)'}</li>)}
+              </ul>
+            </details>
+            {!current.file_ids.some((id) => availableFiles.has(id)) && <p>Keine ausgewählte Datei ist hier mehr durchsuchbar. Bitte starte einen neuen Chat mit einer anderen Auswahl.</p>}
+          </div>
+        )}
 
         <div className="min-h-0 flex-1 space-y-6 overflow-auto px-5 py-6" aria-live="polite">
           {messages.length === 0 && (
@@ -258,7 +310,7 @@ export function Chat({ tree, name, moduleId, openSource, fastMode, setFastMode, 
             placeholder="Frage eingeben … (Enter sendet, Umschalt+Enter für neue Zeile)"
             className="min-w-0 flex-1 resize-none rounded-md border border-gray-300 px-3 py-2 focus:outline-2 focus:outline-blue-500"
           />
-          <button type="submit" disabled={busy || !input.trim()} className="rounded-md bg-blue-600 px-5 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+          <button type="submit" disabled={busy || !input.trim() || (chatId === null && selectedFiles?.length === 0)} className="rounded-md bg-blue-600 px-5 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
             Senden
           </button>
         </form>

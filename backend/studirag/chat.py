@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from threading import Thread
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -62,24 +63,59 @@ def build_messages(question: str, sources: list[dict], history: list[dict], fast
     ]
 
 
+FileId = Annotated[int, Field(strict=True, gt=0)]
+
+
 class ChatIn(BaseModel):
     folder_id: int | None = None  # Suchbereich: None = alle Module, sonst ein Modul oder Ordner
+    file_ids: list[FileId] | None = Field(default=None, min_length=1)
 
 
 class ChatPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     folder_id: int | None = None  # nur wenn mitgeschickt; null = alle Module
+    file_ids: list[FileId] | None = Field(default=None, min_length=1)  # null hebt die Dateiauswahl auf
 
 
 class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
+def _with_files(s: Store, rows) -> list[dict]:
+    chats = []
+    for row in rows:
+        chat = dict(row)
+        chat["file_ids"] = (
+            [r[0] for r in s.conn.execute("SELECT file_id FROM chat_files WHERE chat_id = ? ORDER BY file_id", (chat["id"],))]
+            if chat.pop("files_only") else None
+        )
+        chats.append(chat)
+    return chats
+
+
 def _chat(s: Store, chat_id: int) -> dict:
     row = s.conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
     if row is None:
         raise NotFound("Chat nicht gefunden.")
-    return dict(row)
+    return _with_files(s, [row])[0]
+
+
+def _validate_files(s: Store, file_ids: list[int] | None, folder_id: int | None) -> None:
+    if file_ids is None:
+        return
+    allowed = set(s.file_ids_under(folder_id)) if folder_id is not None else None
+    for file_id in set(file_ids):
+        file, _ = s.file(file_id)
+        if allowed is not None and file_id not in allowed:
+            raise UserError("Die ausgewählten Dateien müssen im gewählten Modul oder Ordner liegen.")
+        if file["status"] != "done":
+            raise UserError(f"„{file['name']}“ ist noch nicht durchsuchbar. Bitte zuerst einlesen lassen.")
+
+
+def _set_files(s: Store, chat_id: int, file_ids: list[int] | None) -> None:
+    s.conn.execute("UPDATE chats SET files_only = ? WHERE id = ?", (file_ids is not None, chat_id))
+    s.conn.execute("DELETE FROM chat_files WHERE chat_id = ?", (chat_id,))
+    s.conn.executemany("INSERT INTO chat_files (chat_id, file_id) VALUES (?, ?)", [(chat_id, i) for i in set(file_ids or [])])
 
 
 def _scope(s: Store, folder_id: int | None) -> tuple[int | None, int | None]:
@@ -92,16 +128,19 @@ def _scope(s: Store, folder_id: int | None) -> tuple[int | None, int | None]:
 
 @router.get("/chats")
 def list_chats(s: Store = Depends(store)):
-    return [dict(r) for r in s.conn.execute("SELECT * FROM chats ORDER BY id DESC")]
+    return _with_files(s, s.conn.execute("SELECT * FROM chats ORDER BY id DESC").fetchall())
 
 
 @router.post("/chats")
 def create_chat(body: ChatIn, s: Store = Depends(store)):
     module_id, folder_id = _scope(s, body.folder_id)
+    _validate_files(s, body.file_ids, body.folder_id)
     with s.conn:
         chat_id = s.conn.execute(
             "INSERT INTO chats (module_id, folder_id, title) VALUES (?, ?, ?)", (module_id, folder_id, NEW_TITLE)
         ).lastrowid
+        if body.file_ids is not None:
+            _set_files(s, chat_id, body.file_ids)
     return _chat(s, chat_id)
 
 
@@ -114,12 +153,17 @@ def get_chat(chat_id: int, s: Store = Depends(store)):
 
 @router.patch("/chats/{chat_id}")
 def update_chat(chat_id: int, body: ChatPatch, s: Store = Depends(store)):
-    _chat(s, chat_id)
+    chat = _chat(s, chat_id)
+    if "folder_id" in body.model_fields_set or "file_ids" in body.model_fields_set:
+        scope = body.folder_id if "folder_id" in body.model_fields_set else chat["folder_id"] or chat["module_id"]
+        _validate_files(s, body.file_ids if "file_ids" in body.model_fields_set else chat["file_ids"], scope)
     with s.conn:
         if body.title is not None:
             s.conn.execute("UPDATE chats SET title = ? WHERE id = ?", (body.title, chat_id))
         if "folder_id" in body.model_fields_set:
             s.conn.execute("UPDATE chats SET module_id = ?, folder_id = ? WHERE id = ?", (*_scope(s, body.folder_id), chat_id))
+        if "file_ids" in body.model_fields_set:
+            _set_files(s, chat_id, body.file_ids)
     return _chat(s, chat_id)
 
 
@@ -151,7 +195,10 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     # Umformulierungs-Aufruf ans Modell wäre genauer, kostet auf dem Intel-Mac aber viele Sekunden
     query = f"{previous}\n{body.content}" if previous else body.content
     count = FAST_SOURCES if settings["fast_mode"] else SOURCES
-    hits = search(s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count)
+    hits = search(
+        s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count,
+        file_ids=chat["file_ids"],
+    )
     sources = [
         {
             "n": n,
@@ -165,7 +212,11 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         messages = build_messages(body.content, sources, history, fast=settings["fast_mode"])
         start = partial(get_provider(settings).chat_stream, model, messages)
     else:
-        start = partial(iter, [f"{NOTHING_FOUND} In diesem Bereich gibt es noch keine durchsuchbaren Dateien."])
+        reason = (
+            "Die ausgewählten Dateien sind in diesem Bereich nicht mehr durchsuchbar. Bitte starte einen neuen Chat mit einer anderen Auswahl."
+            if chat["file_ids"] is not None else "In diesem Bereich gibt es noch keine durchsuchbaren Dateien."
+        )
+        start = partial(iter, [f"{NOTHING_FOUND} {reason}"])
     question = (chat_id, body.content, chat["title"] == NEW_TITLE)
     track = partial(request.app.state.track, schnellmodus=settings["fast_mode"])
     return StreamingResponse(_stream(request.app.state.db_path, question, sources, start, track), media_type="application/x-ndjson")

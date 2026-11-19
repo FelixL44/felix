@@ -22,11 +22,12 @@ type Props = {
   run: (action: () => Promise<unknown>) => Promise<void>
   upload: (folderId: number, items: Upload[]) => Promise<void>
   openFile: (file: FileItem) => void
+  chatWithFile: (file: FileItem) => void
   notify: (text: string) => void
   openNotes: (file: { id: number; name: string }, slides: FileItem | null, slideFiles: FileItem[]) => void
 }
 
-export function Files({ tree, module, run, upload, openFile, notify, openNotes }: Props) {
+export function Files({ tree, module, run, upload, openFile, chatWithFile, notify, openNotes }: Props) {
   const [open, setOpen] = useState(new Set<number>())
   const { ask, dialog } = useDialog()
 
@@ -84,6 +85,7 @@ export function Files({ tree, module, run, upload, openFile, notify, openNotes }
 
   const actions: Actions = {
     openFile,
+    chat: chatWithFile,
     write: (file) => openNotes(file, null, slideFiles),
     retry: (file) => run(() => send('POST', `/files/${file.id}/retry`)),
     async makeCards(file) {

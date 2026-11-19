@@ -167,9 +167,19 @@ def label(name: str, page: int | None, heading: str) -> str:
     return f"{name}, {unit} {page}"
 
 
-def search(store: Store, index: Index, embed, text: str, folder_id: int | None, k: int) -> list[dict]:
-    """Sucht im ganzen Bestand oder in einem Ordner/Modul samt Unterordnern; ergänzt Datei, Modul und Ordner."""
-    file_ids = store.file_ids_under(folder_id) if folder_id is not None else None
+def search(
+    store: Store, index: Index, embed, text: str, folder_id: int | None, k: int, file_ids: list[int] | None = None,
+) -> list[dict]:
+    """Sucht im Bereich, optional nur in ausgewählten, weiterhin durchsuchbaren Dateien."""
+    if file_ids:
+        file_ids = [r[0] for r in store.conn.execute(
+            f"SELECT id FROM files WHERE status = 'done' AND id IN ({','.join('?' * len(file_ids))})", file_ids,
+        )]
+    if folder_id is not None:
+        allowed = store.file_ids_under(folder_id)
+        file_ids = allowed if file_ids is None else sorted(set(file_ids) & set(allowed))
+    if file_ids == []:
+        return []  # Niemals auf den ganzen Bestand ausweichen, auch nicht nach Löschen/Verschieben.
     results = []
     for row in index.query(text, embed([text])[0], file_ids, k):
         try:
