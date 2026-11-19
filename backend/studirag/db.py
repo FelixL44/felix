@@ -92,6 +92,15 @@ MIGRATIONS = [
     );
     CREATE INDEX events_unsent ON events(sent);
     """,
+    """
+    -- Der Schalter bleibt auch nach dem Löschen der letzten ausgewählten Datei gesetzt.
+    ALTER TABLE chats ADD COLUMN files_only INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE chat_files (
+        chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        PRIMARY KEY (chat_id, file_id)
+    );
+    """,
 ]
 
 

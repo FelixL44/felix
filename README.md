@@ -44,6 +44,11 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 
 **Fragen stellen (Bereich „Chat“)**
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
+- Für eine bestimmte Auswahl: **Nur ausgewählte Dateien verwenden** anhaken und eine oder mehrere eingelesene Dateien wählen.
+  Félix sucht dann nur darin; die Auswahl bleibt mit dem Chat gespeichert und ist unter **Ausgewählte Dateien ansehen** sichtbar.
+  Direkt bei einer Datei geht es auch über **Mit dieser Datei chatten** (Aktionen mit der Maus oder Tastatur-Fokus einblenden).
+  Für eine andere Auswahl einen neuen Chat starten. Gelöschte oder aus dem gewählten Bereich verschobene Dateien werden nicht
+  durch andere Quellen ersetzt; ist keine ausgewählte Datei mehr durchsuchbar, sagt Félix das ausdrücklich.
 - Frage eintippen, Enter drücken. Sofort erscheinen die Stellen, die Félix gefunden hat: Du kannst schon darin lesen
   (Klick öffnet die Datei), während Félix die Antwort schreibt. Die Antwort erscheint dann Wort für Wort.
 - Die kleinen Zahlen **[1]** und die Liste darunter sind die Belege. Mit der Maus darüber siehst du einen Ausschnitt,

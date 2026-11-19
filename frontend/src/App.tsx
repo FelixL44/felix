@@ -44,6 +44,7 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [onboarding, setOnboarding] = useState<Stage | null>(null)
   const [moduleId, setModuleId] = useState<number | null>(null) // im Chat: null = alle Module
+  const [chatFile, setChatFile] = useState<number | null>(null)
   const [viewing, setViewing] = useState<{ file: { id: number; name: string }; page?: number | null; quote?: string } | null>(null)
   const [writing, setWriting] = useState<{ file: { id: number; name: string }; slides: FileItem | null; slideFiles: FileItem[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -193,6 +194,7 @@ export default function App() {
     <button
       key={id ?? 'alle'}
       onClick={() => {
+        setChatFile(null)
         setModuleId(id)
         if (view === 'search' || view === 'inbox') setView('files') // Suche und Eingang gehören zu keinem Modul
       }}
@@ -216,7 +218,10 @@ export default function App() {
             <button
               key={v}
               data-tour={`nav-${v}`}
-              onClick={() => setView(v)}
+              onClick={() => {
+                setChatFile(null)
+                setView(v)
+              }}
               aria-current={v === view}
               aria-label={title}
               title={title}
@@ -334,6 +339,11 @@ export default function App() {
                 upload={upload}
                 notify={setNotice}
                 openFile={(file: FileItem) => setViewing({ file })}
+                chatWithFile={(file) => {
+                  setModuleId(fileModule.id)
+                  setChatFile(file.id)
+                  setView('chat')
+                }}
                 openNotes={(file, slides, slideFiles) => setWriting({ file, slides, slideFiles })}
               />
             ) : (
@@ -348,6 +358,7 @@ export default function App() {
               tree={tree}
               name={name}
               moduleId={moduleId}
+              initialFileId={chatFile}
               fastMode={settings?.fast_mode ?? false}
               setFastMode={(on) => {
                 setSettings((s) => s && { ...s, fast_mode: on }) // sofort zeigen, Speichern läuft nebenher
