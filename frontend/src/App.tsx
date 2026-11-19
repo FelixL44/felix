@@ -368,6 +368,10 @@ export default function App() {
                 })
               }}
               openSource={(s) => openSource(s, 'chat', s.n)}
+              onNoteCreated={(file) => {
+                setWriting({ file, slides: null, slideFiles: [] })
+                load().catch((e) => setError(e.message))
+              }}
               onBusy={setAnswering}
               canRate={settings?.telemetry === true}
             />

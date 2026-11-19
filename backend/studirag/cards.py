@@ -156,21 +156,23 @@ def generate(body: GenerateIn, request: Request, s: Store = Depends(store)):
     """Startet die Erzeugung im Hintergrund; die Karten erscheinen als Entwürfe zum Prüfen."""
     file = jobs.indexed_file(s, body.file_id)
     module_id = s.module_of(file["folder_id"])
-    seen: set[str] = set()
+    return jobs.start(request.app, "cards", file, module_id, body.count)
+
+
+def generate_cards(app, job: dict) -> int:
+    module_id = job["module_id"]
 
     def save(conn: sqlite3.Connection, item: dict, source: dict) -> int:
         front, back = str(item.get("frage", "")).strip(), str(item.get("antwort", "")).strip()
-        if not front or not back or front.lower() in seen:  # kleine Modelle wiederholen Karten
+        if not front or not back:
             return 0
-        seen.add(front.lower())
-        with conn:
-            conn.execute(
-                "INSERT INTO cards (module_id, front, back, file_id, page, status) VALUES (?, ?, ?, ?, ?, 'draft')",
-                (module_id, front, back, file["id"], source["page"]),
-            )
+        existing = conn.execute("SELECT front FROM cards WHERE module_id = ? AND file_id = ?", (module_id, job["file_id"]))
+        if any(r[0].casefold() == front.casefold() for r in existing):
+            return 0
+        conn.execute(
+            "INSERT INTO cards (module_id, front, back, file_id, page, status) VALUES (?, ?, ?, ?, ?, 'draft')",
+            (module_id, front, back, job["file_id"], source["page"]),
+        )
         return 1
 
-    return jobs.start(
-        request.app, "cards", file, module_id, body.count,
-        lambda job: jobs.over_file(request.app, job, CARDS_PER_BATCH, PROMPT, SCHEMA, "karten", save),
-    )  # fmt: skip
+    return jobs.over_file(app, job, CARDS_PER_BATCH, PROMPT, SCHEMA, "karten", save)

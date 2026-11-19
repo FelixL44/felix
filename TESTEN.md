@@ -26,6 +26,12 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 - [ ] Eine Frage zu deinen Dateien: Stimmt die Antwort? Öffnet ein Klick auf eine Quelle die richtige Seite?
 - [ ] Eine Frage, die nicht in den Dateien steht: Sagt Félix, dass es nichts gefunden hat?
 - [ ] Wie lange bis zum ersten Wort? Mit und ohne **Schnellmodus**.
+- [ ] Optional nur mit Testdateien: Während einer längeren Antwort Ollama beenden. Bleiben der empfangene Text und die Quellen mit einer verständlichen Abbruchwarnung erhalten, auch nach erneutem Öffnen des Chats? Ollama danach wieder starten.
+- [ ] Unter einer fertigen Antwort **Als Notiz speichern**: Modul und Namen wählen. Steht im Namensfeld „Chatnotiz …“ statt einer Modulnummer?
+- [ ] Öffnet sich die Notiz zum Bearbeiten? Sind Frage, Antwort, Formeln, Quellen mit Seiten/Folien und der Hinweis **KI-generiert** erhalten?
+- [ ] Notiz prüfen, einen Satz ändern und **Fertig** klicken: Liegt die Markdown-Datei im gewählten Modul unter „Notizen“, und ist die ursprüngliche Chat-Antwort unverändert?
+- [ ] Noch einmal **Als Notiz speichern**, aber im Modul- oder Namensdialog **Abbrechen**: Bleibt der Chat erhalten und wird keine weitere Notiz angelegt?
+- [ ] Dieselbe Antwort in einem anderen Modul speichern, auch aus **Alle Module** heraus. Einen bereits vergebenen Notiznamen mit anderem Inhalt verwenden: Bleibt die ältere Notiz unverändert?
 
 ## 4. Suchen und Lernen
 - [ ] Suchfeld oben links: Findet es die richtigen Stellen?
@@ -36,11 +42,22 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 - [ ] **Lernen → Frag mich ab**, **Multiple Choice**: fünf Fragen. Sind sie sinnvoll, und ist genau eine Antwort richtig?
 - [ ] **Frag mich ab**, **Freie Antwort**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
 - [ ] **Lernen → Glossar**: „Aus Datei sammeln“. Sind die Begriffe und Erklärungen brauchbar?
+- [ ] Nur mit Testdaten: Einen längeren Karten- oder Glossar-Auftrag starten, nach einem fertigen Teil die App beenden und neu öffnen. Stehen Auftrag, Fortschritt und bisherige Ergebnisse noch da? Startet das Modell erst nach **Erneut versuchen**, ohne die fertigen Teile zu wiederholen?
+- [ ] **Dateien → Lernzusammenfassung erstellen** bei einer längeren Testdatei: Zählt der Fortschritt bis zum letzten Teil? Behandelt der Entwurf auch Themen vom Ende der Datei? Stimmen Seiten/Folien/Abschnitte der Belege und die Aussagen am Original?
+- [ ] Vor dem Start nennt der Dialog die Anzahl der Teile und eine Dauer. Wie lange braucht **ein Teil** wirklich auf dem Intel-MacBook? (Zahl zurückmelden, die Schätzung wird danach angepasst.)
+- [ ] Zusammenfassung von `Salti_2014_Dissonance_Memory.pdf`: Kommt die Diskussion von S. 7 vor (z. B. Gedächtnis/Wahl), statt dort nur „Literaturverzeichnis“ zu stehen?
+- [ ] Laufenden Auftrag (Karten, Glossar oder Zusammenfassung) **Abbrechen**: Steht „Abgebrochen“ da, und setzt **Erneut versuchen** nach dem letzten fertigen Teil fort? **Ausblenden**: Verschwindet der Hinweis, und bleiben die Karten/Begriffe?
+- [ ] KI-Notiz speichern (Chat oder Zusammenfassung), Félix beenden, **ohne** „Fertig“ zu klicken, neu starten: Findet die Suche den Inhalt der Notiz nach dem Einlesen?
+- [ ] Einen Zusammenfassungs-Auftrag unterbrechen und die App neu starten. **Erneut versuchen**: Bleiben fertige Teile erhalten, und erscheint am Ende ein vollständiger Entwurf?
+- [ ] **Entwurf prüfen**: Vorschau ausschalten, Text und Namen bearbeiten. **Schließen** oder Escape: Wird vor dem Verwerfen dieser Änderungen gefragt? Ohne Änderungen schließen und erneut öffnen: Ist der ursprüngliche Entwurf noch da?
+- [ ] **Als Notiz speichern**, Text im Notiz-Editor prüfen und **Fertig** klicken. App neu starten und bei der Zusammenfassung **Notiz öffnen**: Öffnet sich dieselbe Notiz, ohne zweite Datei? Wird sie erst nach **Fertig** durchsuchbar?
+- [ ] Nur mit Testdaten: Nach einem abgebrochenen Auftrag die Quelldatei ändern und neu einlesen. Verhindert der alte Auftrag das Mischen der alten und neuen Inhalte mit einem verständlichen Hinweis? Ein neuer Auftrag soll funktionieren.
 - [ ] Eine Statistik-Frage im Chat (z. B. „Wie berechnet man die Varianz?“): Sehen Formeln wie Formeln aus?
 - [ ] **Dateien → Mitschreiben** mit Folien daneben: ein paar Stichpunkte, **fett**, eine Überschrift, **Folie**. Hinausklicken: sieht es gut aus? Klick auf „Folie …“: springen die Folien dorthin? **Fertig**: ist die Datei unter „Notizen“, und findet der Chat danach den Inhalt?
 
 ## 5. Rest
 - [ ] **Einstellungen → Verbindung testen**: Was steht da?
+- [ ] Nur mit Testdaten: Eine fremde Modell-Adresse wie `http://192.0.2.1:11434` eingeben und speichern. Wird sie mit einem verständlichen Hinweis abgelehnt, und bleibt die bisherige Einstellung erhalten? Danach eine lokale Adresse verwenden.
 - [ ] Beim Einrichten: Fragt Félix verständlich, ob er anonym mitzählen darf? **Einstellungen → Datenschutz → Was wird gesendet?**: Steht dort irgendetwas, das nach deinen Unterlagen oder deinem Namen aussieht? (Sollte nie.)
 - [ ] Unter einer Chat-Antwort 👍 oder 👎 (mit Grund) drücken: Kommt „Danke!“?
 - [ ] **Einstellungen → Darstellung → Dunkel**: Ist alles gut lesbar?

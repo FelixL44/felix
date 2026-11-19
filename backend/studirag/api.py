@@ -122,6 +122,7 @@ def inbox_suggestions(request: Request, s: Store = Depends(store)):
 class NoteIn(BaseModel):
     folder_id: int  # Modul (dann in dessen „Notizen“) oder Ordner
     title: str
+    text: str | None = Field(default=None, max_length=2_000_000)
 
 
 class TextIn(BaseModel):
@@ -131,7 +132,7 @@ class TextIn(BaseModel):
 
 @router.post("/notes")
 def create_note(body: NoteIn, s: Store = Depends(store)):
-    file_id = s.create_note(body.folder_id, body.title)
+    file_id = s.create_note(body.folder_id, body.title, body.text)
     return {"id": file_id, "name": s.file(file_id)[0]["name"]}
 
 

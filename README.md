@@ -8,6 +8,9 @@ kein Dateiname, keine Frage und keine Antwort wird ins Internet geschickt. Damit
 Paper nicht in KI-Dienste außerhalb der EU zu laden. Einzige Ausnahme, nur wenn du zustimmst: eine anonyme Nutzungsstatistik
 (siehe „Datenschutz“ unten).
 
+Félix akzeptiert nur Modell-Server auf `127.0.0.1`, `localhost` oder `[::1]`. Auch dort bitte **lokal ausgeführte Modelle**
+wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst Inhalte weiterleitet, kann Félix nicht kontrollieren.
+
 ---
 
 ## 1. Einmal einrichten (ca. 30–60 Minuten, braucht Internet)
@@ -42,6 +45,19 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
   „wird gelesen“. Bei vielen oder langen Dateien kann das beim ersten Mal eine Weile dauern. Du kannst trotzdem weiterarbeiten.
 - „nicht durchsuchbar“ heißt: Die Datei ist gespeichert, aber ihr Inhalt fließt nicht in die Antworten ein (z. B. SPSS-Dateien).
 
+**Lernzusammenfassung aus einer Datei (Bereich „Dateien“)**
+- Bei einer eingelesenen Datei die Aktionen mit der Maus oder Tastatur-Fokus einblenden und **Lernzusammenfassung erstellen** wählen.
+  Félix verarbeitet alle eingelesenen Textabschnitte der Datei. Bei langen Unterlagen kann das auf älteren Laptops lange dauern.
+- Unter **Lernzusammenfassungen** siehst du den Fortschritt. **Entwurf prüfen** öffnet das Ergebnis mit Datei- und Seitenbelegen
+  (bei Textdateien mit Abschnittsnamen). Vorschau ausschalten, um den Text zu bearbeiten.
+- **Prüfe Aussagen und Belege am Original.** Auch wenn alle Textabschnitte verarbeitet wurden, kann das Modell Inhalte auslassen,
+  falsch zusammenfassen oder einen unpassenden Beleg wählen. Die Zusammenfassung ersetzt die Unterlage nicht.
+- Eindeutig als „References“, „Bibliography“ oder „Literaturverzeichnis“ gegliederte Teile werden als Literaturverzeichnis
+  mit Quellenhinweis gekennzeichnet, statt aus Literaturtiteln Lerninhalte abzuleiten. Bei nicht erkannten Überschriften
+  gilt diese Erkennung nicht; prüfe den Entwurf deshalb auch darauf.
+- Namen wählen und **Als Notiz speichern**: Die geprüfte Fassung öffnet sich im Notiz-Editor. Erst mit **Fertig** wird sie
+  für die Suche eingelesen. Der Entwurf und die Verknüpfung zur gespeicherten Notiz bleiben nach einem Neustart erhalten.
+
 **Fragen stellen (Bereich „Chat“)**
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
 - Für eine bestimmte Auswahl: **Nur ausgewählte Dateien verwenden** anhaken und eine oder mehrere eingelesene Dateien wählen.
@@ -55,6 +71,12 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
   ein Klick öffnet die Datei an der Stelle, und die Stelle ist gelb markiert (bei eingescannten PDFs nur die Seite).
 - **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
 - Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
+- Bricht das Modell wegen seines Ausgabelimits ab oder endet die Übertragung vom Modell zu früh, zeigt Félix eine Warnung.
+  Eine schon begonnene Antwort bleibt mit Abbruchhinweis und Quellen im Chat erhalten. Versuche eine kürzere Frage.
+  Leere Antworten werden als Fehler gemeldet; unvollständige Modellausgaben für Karten, Glossar und Abfragen werden verworfen.
+- **Als Notiz speichern** unter einer fertigen Antwort: Modul und Namen wählen. Frage, Antwort und Quellen landen als
+  Markdown-Datei im Ordner „Notizen“, mit dem Hinweis „KI-generiert“. Die Notiz öffnet sich zum Prüfen und Bearbeiten;
+  erst mit **Fertig** liest Félix sie für die Suche und Lernfunktionen ein. Der ursprüngliche Chat bleibt erhalten.
 - Auf älteren Laptops kann die erste Antwort eine Minute und länger dauern. **Schnellmodus** (Haken oben rechts im Chat):
   Félix liest nur die 3 besten Stellen statt 5 und antwortet knapper. Das ist spürbar schneller, findet aber etwas
   seltener die richtige Stelle. Bei wichtigen Fragen ohne Schnellmodus nachfragen.
@@ -101,6 +123,12 @@ Datei heraussuchen, **Neuer Begriff** legt selbst einen an. Über das Suchfeld f
 
 Prüf, was Félix vorschlägt, kurz nach: Das Modell kann sich irren, deshalb steht überall die Quelle dabei.
 
+**Unterbrochene Aufträge:** Fortschritt und bereits gespeicherte Ergebnisse von Karteikarten, Glossar und Lernzusammenfassungen
+bleiben nach dem Beenden erhalten. Beim nächsten Start zeigt Félix den Auftrag als **unterbrochen**. **Erneut versuchen** setzt
+nach dem letzten vollständig gespeicherten Teil fort; der gerade laufende Teil wird neu erzeugt. Das passiert erst nach deinem Klick.
+Ist die Quelldatei inzwischen anders eingelesen oder in ein anderes Modul verschoben worden, starte dort einen neuen Auftrag.
+Aufträge aus älteren App-Versionen konnten ihren Status noch nicht speichern; bereits erzeugte Karten und Begriffe bleiben erhalten.
+
 **Hell oder dunkel:** Unter **Einstellungen → Darstellung**. Normalerweise richtet sich Félix nach deinem Mac.
 
 **Name ändern oder Rundgang wiederholen:** Unter **Einstellungen → Félix**. Dort prüft Félix auch noch einmal, ob Ollama
@@ -145,7 +173,7 @@ Dateien, die du in der App löschst, landen im Papierkorb und lassen sich dort w
 | Eine Datei zeigt „Fehler“ | Die Meldung darunter erklärt den Grund. Bei Bedarf mit der Maus über die Datei → **Erneut versuchen**. |
 | Antworten sind sehr langsam | Unter **Einstellungen** ein kleineres Chat-Modell wählen. Frag deinen Bruder, welches gut passt. |
 | Dateien im Finder geändert, App zeigt alten Stand | Im Bereich „Dateien“ auf **Neu einlesen** klicken. |
-| Gelber Hinweis „Achtung: … verlässt den Rechner“ | In den Einstellungen ist ein Server außerhalb deines Laptops eingetragen. Zurück auf „Ollama auf diesem Rechner“ stellen, wenn das nicht gewollt ist. |
+| Gelber Hinweis „Die gespeicherte Modell-Adresse wurde blockiert“ | Eine alte Einstellung zeigt auf einen fremden Server. Félix verwendet diese Adresse nicht. Unter Einstellungen die Ollama-Adresse auf `http://127.0.0.1:11434` korrigieren; für LM Studio eine lokale Server-Adresse wie `http://127.0.0.1:1234/v1` verwenden. |
 
 Wenn gar nichts geht: In `~/Library/Logs/Felix.log` steht, was beim Start passiert ist. Das hilft deinem Bruder bei der Fehlersuche.
 

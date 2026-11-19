@@ -1,9 +1,12 @@
 """„Frag mich ab“: Frage aus einem Abschnitt im gewählten Bereich, Bewertung der Antwort."""
 
+from unittest.mock import Mock
+
 import pytest
 
 from conftest import folder, upload
-from studirag import quiz
+from studirag import providers, quiz
+from test_providers import completion
 
 pytestmark = pytest.mark.usefixtures("paragraphs_as_pages")
 LONG = "Objektpermanenz entwickelt sich nach Piaget im sensomotorischen Stadium. " * 5
@@ -73,3 +76,19 @@ def test_grading_returns_a_known_verdict(c, monkeypatch):
     assert c.post("/api/quiz/grade", json=body).json() == {"verdict": "richtig", "feedback": "Genau."}
     assert c.post("/api/quiz/grade", json=body).json()["verdict"] == "teilweise"
     assert c.post("/api/quiz/grade", json={**body, "answer": ""}).status_code == 422
+
+
+@pytest.mark.parametrize("server", ["ollama", "openai"])
+@pytest.mark.parametrize("route,body,text", [
+    ("question", {}, '{"frage": "Wann?", "antwort": "Ein abgeschnittener"}'),
+    ("grade", {"question": "Wann?", "expected": "Ab acht Monaten", "answer": "Mit acht Monaten"},
+     '{"bewertung": "richtig", "rueckmeldung": "Ein abgeschnittener"}'),
+])
+def test_incomplete_quiz_output_cannot_be_a_question_or_grade(c, monkeypatch, server, route, body, text):
+    c.put("/api/settings", json={"provider": server, "openai_url": "http://127.0.0.1:1234/v1"})
+    monkeypatch.setattr(quiz, "get_provider", providers.get_provider)
+    monkeypatch.setattr(providers.Ollama, "thinks", lambda *args: False)
+    response = Mock(status_code=200, text=completion(server, text, "length"))
+    monkeypatch.setattr(providers.httpx, "post", lambda *args, **kwargs: response)
+    r = c.post(f"/api/quiz/{route}", json=body)
+    assert r.status_code == 503 and "Ausgabelimit" in r.json()["detail"]

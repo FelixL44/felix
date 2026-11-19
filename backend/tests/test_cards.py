@@ -1,12 +1,15 @@
 """Karteikarten: von Hand, aus dem Chat, vom Modell vorgeschlagen; Lernen mit gut / weniger gut / verwerfen."""
 
+import json
 import time
+from unittest.mock import Mock
 
 import pytest
 
 from conftest import folder, upload
-from studirag import cards, jobs
+from studirag import cards, jobs, providers
 from studirag.providers import ProviderError
+from test_providers import completion
 
 pytestmark = pytest.mark.usefixtures("paragraphs_as_pages")
 
@@ -96,7 +99,7 @@ class FakeModel:
 def wait_for(c, job_id):
     for _ in range(100):
         job = next(j for j in c.get("/api/jobs").json() if j["id"] == job_id)
-        if job["status"] in ("done", "error"):
+        if job["status"] in ("done", "error", "interrupted"):
             return job
         time.sleep(0.05)
     raise AssertionError("Kartenerzeugung hängt")
@@ -139,6 +142,24 @@ def test_generation_errors_are_shown_in_the_job(c, monkeypatch):
     monkeypatch.setattr(jobs, "get_provider", FakeModel(error=ProviderError("Ollama ist nicht erreichbar.")))
     job = c.post("/api/cards/generate", json={"file_id": file_id(c)}).json()
     assert wait_for(c, job["id"])["error"] == "Ollama ist nicht erreichbar."
+
+
+@pytest.mark.parametrize("server", ["ollama", "openai"])
+@pytest.mark.parametrize("kind,key,items", [
+    ("cards", "karten", [{"frage": "Wann?", "antwort": "Ein abgeschnittener", "abschnitt": 1}]),
+    ("glossary", "begriffe", [{"begriff": "Power", "definition": "Ein abgeschnittener", "abschnitt": 1}]),
+])
+def test_limited_learning_output_is_reported_and_never_saved(c, monkeypatch, server, kind, key, items):
+    c.put("/api/settings", json={"provider": server, "openai_url": "http://127.0.0.1:1234/v1"})
+    monkeypatch.setattr(jobs, "get_provider", providers.get_provider)
+    monkeypatch.setattr(providers.Ollama, "thinks", lambda *args: False)
+    response = Mock(status_code=200, text=completion(server, json.dumps({key: items}), "length"))
+    monkeypatch.setattr(providers.httpx, "post", lambda *args, **kwargs: response)
+    job = c.post(f"/api/{kind}/generate", json={"file_id": file_id(c)}).json()
+    finished = wait_for(c, job["id"])
+    assert finished["status"] == "error" and "Ausgabelimit" in finished["error"]
+    assert c.get("/api/cards?status=draft").json() == []
+    assert c.get("/api/glossary").json() == []
 
 
 def test_generation_needs_an_indexed_file(c):

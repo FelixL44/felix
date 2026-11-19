@@ -8,6 +8,7 @@ export type Actions = {
   chat: (f: FileItem) => void
   retry: (f: FileItem) => void
   makeCards: (f: FileItem) => void
+  summarize: (f: FileItem) => void
   write: (f: FileItem) => void
   newFolder: (parent: Folder) => void
   rename: (kind: Kind, item: Folder | FileItem) => void
@@ -122,6 +123,7 @@ function FileRow({ file, depth, actions }: { file: FileItem; depth: number; acti
           {file.status === 'error' && <RowButton onClick={() => actions.retry(file)}>Erneut versuchen</RowButton>}
           {file.status === 'done' && <RowButton onClick={() => actions.chat(file)}>Mit dieser Datei chatten</RowButton>}
           {file.status === 'done' && <RowButton onClick={() => actions.makeCards(file)}>Karteikarten</RowButton>}
+          {file.status === 'done' && <RowButton onClick={() => actions.summarize(file)}>Lernzusammenfassung erstellen</RowButton>}
           {/\.(md|markdown|txt)$/i.test(file.name) && <RowButton onClick={() => actions.write(file)}>Bearbeiten</RowButton>}
           <a href={rawUrl(file.id, true)} className="rounded px-2 py-1 hover:bg-gray-200">
             Herunterladen

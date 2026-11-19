@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 
 from .api import store
-from .providers import short
+from .providers import ProviderError, local_url, short
 from .settings import load
 from .storage import Store, UserError
 
@@ -32,8 +32,9 @@ def needed(settings: dict) -> list[tuple[str, str]]:
 
 def installed(url: str) -> set[str] | None:
     """Modelle in Ollama; None = Ollama läuft nicht."""
+    url = local_url(url)
     try:
-        return {short(m["name"]) for m in httpx.get(f"{url.rstrip('/')}/api/tags", timeout=5).json()["models"]}
+        return {short(m["name"]) for m in httpx.get(f"{url}/api/tags", timeout=5, trust_env=False, follow_redirects=False).json()["models"]}
     except (httpx.HTTPError, ValueError, KeyError):
         return None
 
@@ -67,10 +68,11 @@ def pull(request: Request, s: Store = Depends(store)):
 
 def _pull_all(state: dict, url: str, models: list[str]) -> None:
     try:
+        url = local_url(url)
         for model in models:
             state.update(model=model, completed=0, total=0)
             # Ollama meldet den Fortschritt zeilenweise als JSON, je Teil der Datei mit total/completed
-            with httpx.stream("POST", f"{url}/api/pull", json={"model": model}, timeout=httpx.Timeout(10, read=600)) as r:
+            with httpx.stream("POST", f"{url}/api/pull", json={"model": model}, timeout=httpx.Timeout(10, read=600), trust_env=False, follow_redirects=False) as r:
                 if r.status_code != 200:
                     state["error"] = f"Ollama konnte „{model}“ nicht laden (Fehler {r.status_code})."
                     return
@@ -81,6 +83,8 @@ def _pull_all(state: dict, url: str, models: list[str]) -> None:
                         return
                     if event.get("total"):
                         state.update(completed=event.get("completed", 0), total=event["total"])
+    except ProviderError as e:
+        state["error"] = str(e)
     except (httpx.HTTPError, ValueError):
         state["error"] = "Das Laden wurde unterbrochen. Ist das Internet verbunden? Bitte noch einmal versuchen."
     finally:

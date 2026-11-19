@@ -40,7 +40,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       const saved = await send<Settings>('PUT', '/settings', {
         provider: rest.provider,
         ollama_url: rest.ollama_url,
-        openai_url: rest.openai_url,
+        ...(rest.provider === 'openai' ? { openai_url: rest.openai_url } : {}),
         chat_model: rest.chat_model,
         cards_model: rest.cards_model,
         embed_model: rest.embed_model,
@@ -71,22 +71,23 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       <h2 className="text-2xl font-semibold">Einstellungen</h2>
 
       <Section title="Sprachmodell">
+        <p className="text-gray-600">Bitte im Modell-Server ein lokal ausgeführtes Modell wählen, kein Cloud-Modell.</p>
         <fieldset className="space-y-2">
           <legend className="mb-1 font-medium">Wo läuft das Modell?</legend>
           <Radio checked={form.provider === 'ollama'} onChange={() => set({ provider: 'ollama' })}>
             Ollama auf diesem Rechner (empfohlen, nichts verlässt den Laptop)
           </Radio>
           <Radio checked={form.provider === 'openai'} onChange={() => set({ provider: 'openai' })}>
-            Anderer Server mit OpenAI-Schnittstelle (z. B. LM Studio oder ein EU-Anbieter)
+            Anderer lokaler Server mit OpenAI-Schnittstelle (z. B. LM Studio)
           </Radio>
         </fieldset>
 
-        <Field label="Ollama-Adresse" hint="Wird immer gebraucht: Ollama liest deine Dateien für die Suche ein.">
+        <Field label="Ollama-Adresse" hint="Ollama muss auf diesem Rechner laufen, z. B. http://127.0.0.1:11434. Wird immer für die Suche gebraucht.">
           <input className={field} value={form.ollama_url} onChange={(e) => set({ ollama_url: e.target.value })} />
         </Field>
         {form.provider === 'openai' && (
           <>
-            <Field label="Server-Adresse" hint="Endet meist auf /v1, z. B. http://127.0.0.1:1234/v1 für LM Studio.">
+            <Field label="Server-Adresse" hint="Nur auf diesem Rechner: 127.0.0.1, localhost oder [::1]. Endet meist auf /v1, z. B. http://127.0.0.1:1234/v1.">
               <input className={field} value={form.openai_url} onChange={(e) => set({ openai_url: e.target.value })} />
             </Field>
             <Field label="API-Schlüssel" hint="Nur nötig, wenn der Server einen verlangt.">
