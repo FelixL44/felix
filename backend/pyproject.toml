@@ -19,6 +19,7 @@ dependencies = [
     "send2trash>=2.1.0",
     "uvicorn>=0.54.0",
     "posthog==7.67.0",
+    "onnxruntime>=1.31.0 ; sys_platform != 'darwin'",
 ]
 
 [project.scripts]
