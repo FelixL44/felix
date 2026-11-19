@@ -58,13 +58,19 @@ export type SetupStatus = {
 }
 export type Job = {
   id: string
-  kind: 'cards' | 'glossary'
+  kind: 'cards' | 'glossary' | 'summary'
+  file_id: number | null
   file: string
   module_id: number
-  status: 'waiting' | 'running' | 'done' | 'error'
+  status: 'waiting' | 'running' | 'done' | 'error' | 'interrupted'
   error: string | null
   created: number // übrig nach dem Aussortieren (doppelt, leer, chinesisch)
   count: number // gewünscht
+  attempt: number
+  next_batch: number
+  total: number
+  note_id: number | null
+  note_name: string | null
 }
 export type ChatEvent =
   | { type: 'sources'; sources: Source[] }

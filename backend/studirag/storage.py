@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import unicodedata
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -225,7 +226,8 @@ class Store:
 
     # --- Dateien -------------------------------------------------------------
 
-    def save_upload(self, folder_id: int | None, rel_path: str, data: BinaryIO, status: str | None = None) -> int | None:
+    def save_upload(self, folder_id: int | None, rel_path: str, data: BinaryIO, status: str | None = None,
+                    on_create: Callable[[int], None] | None = None) -> int | None:
         """Speichert eine hochgeladene Datei; rel_path darf Unterordner enthalten (Ordner-Upload).
 
         folder_id=None: der oberste Ordner in rel_path wird zum Modul (ohne Standardordner,
@@ -256,11 +258,16 @@ class Store:
             # Ganzer Ordner noch einmal hineingezogen: Unverändertes nicht als „Name (2)“ doppelt ablegen und einlesen
             same = self.conn.execute("SELECT id, name FROM files WHERE folder_id = ? AND name = ?", (folder_id, name)).fetchone()
             if same and _same_content(directory / same["name"], part):
+                if on_create is not None:
+                    with self.conn:
+                        on_create(same["id"])
                 return same["id"]
             name = self._free_name(folder_id, directory, name)
             stat = part.stat()
             with self.conn:
                 file_id = self._insert_file(folder_id, name, stat, status)
+                if on_create is not None:
+                    on_create(file_id)
                 os.replace(part, directory / name)
         finally:
             part.unlink(missing_ok=True)
@@ -283,7 +290,8 @@ class Store:
             candidate = f"{stem} ({n}){suffix}"
         return candidate
 
-    def create_note(self, folder_id: int, title: str, text: str | None = None) -> int:
+    def create_note(self, folder_id: int, title: str, text: str | None = None,
+                    on_create: Callable[[int], None] | None = None) -> int:
         """Neue Mitschrift als Markdown-Datei; in einem Modul landet sie in dessen Ordner „Notizen“, falls es ihn gibt."""
         title = clean_name(title)
         if self.folder(folder_id)["parent_id"] is None:
@@ -291,7 +299,7 @@ class Store:
             folder_id = notes["id"] if notes else folder_id
         # Erst bei „Fertig“ einlesen: KI-Notizen vorher prüfen, leere Mitschriften enthalten nur den Titel.
         content = text if text is not None else f"# {title}\n\n"
-        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(content.encode("utf-8")), status="done")
+        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(content.encode("utf-8")), status="done", on_create=on_create)
         assert file_id is not None  # nur versteckte Namen werden übersprungen, clean_name lässt keine zu
         return file_id
 
@@ -415,6 +423,14 @@ class Store:
             self.conn.executemany("UPDATE files SET folder_id = ?, name = ? WHERE id = ?", moved)
             for (folder, name), path in new.items():
                 self._insert_file(db_folders[folder], name, path.stat())
+            # Notiz mit Inhalt, aber nie „Fertig“ (z. B. KI-Notiz, Félix vorher beendet): jetzt einlesen. Mitschriften
+            # nur mit Titel bleiben außen vor, sie ergäben „Kein Text gefunden“ als Fehler.
+            for r in self.conn.execute("SELECT id FROM files WHERE status = 'done' AND sha256 IS NULL").fetchall():
+                _, path = self.file(r["id"])
+                if path.suffix.lower() in EDITABLE and path.is_file() and any(
+                    line.strip() and not line.startswith("#") for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                ):
+                    self.conn.execute("UPDATE files SET status = 'pending' WHERE id = ?", (r["id"],))
 
 
 def _names_below(folder: tuple[str, ...], files: set[tuple[str, ...]]) -> set[str]:

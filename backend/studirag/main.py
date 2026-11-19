@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import cards, chat, glossary, jobs, onboarding, quiz, settings
+from . import cards, chat, glossary, jobs, onboarding, quiz, settings, summaries
 from .api import router
 from .db import connect, migrate
 from .indexing import Indexer, setup_models
@@ -37,11 +37,13 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.job_stop.clear()
         internal.mkdir(parents=True, exist_ok=True)
         app.state.index = Index(internal / "index")
         conn = connect(app.state.db_path)
         try:
             migrate(conn)
+            jobs.recover(conn)
             Store(conn, app.state.modules_dir).reconcile()
             app.state.index.purge(conn)
             close_open_sessions(conn)
@@ -69,6 +71,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
             indexer.start()
             app.state.sender.start()  # sendet nur mit Zustimmung
         yield
+        jobs.stop(app)
         indexer.stop()
         app.state.sender.stop()
         app.state.track.end_session()
@@ -78,7 +81,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     app.state.db_path = internal / "studirag.db"
     app.state.cache_dir = internal / "cache"  # Docling-Ergebnisse je Datei-Hash
     app.state.pull = {"running": False, "model": None, "completed": 0, "total": 0, "error": None}  # Modelle laden
-    app.state.jobs = {}  # Aufträge ans Modell (Karten, Glossar); nur im Speicher, Ergebnisse liegen in SQLite
+    app.state.job_stop = threading.Event()
     app.state.track = Tracker(app.state.db_path)  # anonyme Nutzungsdaten, siehe telemetry.py
 
     def embed_with_settings(texts: list[str]) -> list[list[float]]:
@@ -117,6 +120,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     app.include_router(cards.router)
     app.include_router(glossary.router)
     app.include_router(jobs.router)
+    app.include_router(summaries.router)
     app.include_router(quiz.router)
     app.include_router(onboarding.router)
     if FRONTEND_DIST.exists():
@@ -193,4 +197,5 @@ def _open_window(url: str) -> None:
             pass
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.create_window("Félix.", url, width=1280, height=840, min_size=(900, 600))
-    webview.start(icon=str(Path(__file__).with_name("icon.png")))
+    # Windows (WinForms) braucht eine .ico-Datei, mit dem PNG stürzt das Fenster ab; icon.ico ist per Pillow aus icon.png erzeugt
+    webview.start(icon=str(Path(__file__).with_name("icon.ico" if sys.platform == "win32" else "icon.png")))

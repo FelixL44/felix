@@ -134,7 +134,7 @@ def test_legacy_remote_settings_cannot_send_content_from_chat_or_learning(client
     result = client.post(f"/api/chats/{chat_id}/messages", json={"content": "Was steht über Objektpermanenz?"})
     assert result.status_code == 503 and "nur Modell-Server" in result.json()["detail"]
     assert client.get(f"/api/chats/{chat_id}").json()["messages"] == []
-    for kind in ("cards", "glossary"):
+    for kind in ("cards", "glossary", "summaries"):
         job = client.post(f"/api/{kind}/generate", json={"file_id": file_id}).json()
         finished = wait_for(client, job["id"])
         assert finished["status"] == "error" and "nur Modell-Server" in finished["error"]

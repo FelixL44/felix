@@ -48,6 +48,20 @@ def test_only_text_files_can_be_edited(client):
     assert client.post("/api/notes", json={"folder_id": module, "title": "a/b"}).status_code == 400
 
 
+def test_ai_note_never_finished_is_read_in_at_the_next_start_but_empty_notes_are_not(client):
+    """KI-Notiz gespeichert, Félix beendet, ohne „Fertig“: sonst stünde sie für immer als eingelesen da, ohne Suchtreffer."""
+    module = client.post("/api/folders", json={"name": "Statistik"}).json()["id"]
+    ai = client.post("/api/notes", json={"folder_id": module, "title": "Chatnotiz", "text": "# Chatnotiz\n\nPower ist 1 − β.\n"}).json()
+    client.post("/api/notes", json={"folder_id": module, "title": "Leer"})
+    assert client.app.state.indexer.drain() == 0
+    client.post("/api/rescan")  # derselbe Abgleich wie beim Start
+    assert status(client, "Chatnotiz.md") == "pending" and status(client, "Leer.md") == "done"
+    client.app.state.indexer.drain()
+    assert status(client, "Chatnotiz.md") == "done" and client.app.state.index.count(ai["id"]) > 0
+    client.post("/api/rescan")
+    assert status(client, "Chatnotiz.md") == "done"  # eingelesen: nicht noch einmal
+
+
 @pytest.mark.parametrize("in_subfolder", [False, True])
 def test_note_with_initial_text_is_saved_in_destination_and_indexed_only_after_review(client, data_dir, in_subfolder):
     module = client.post("/api/folders", json={"name": "Statistik"}).json()["id"]

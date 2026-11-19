@@ -42,6 +42,16 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 - [ ] **Lernen → Frag mich ab**, **Multiple Choice**: fünf Fragen. Sind sie sinnvoll, und ist genau eine Antwort richtig?
 - [ ] **Frag mich ab**, **Freie Antwort**: drei Fragen beantworten (eine richtig, eine halb, eine falsch). Bewertet Félix fair?
 - [ ] **Lernen → Glossar**: „Aus Datei sammeln“. Sind die Begriffe und Erklärungen brauchbar?
+- [ ] Nur mit Testdaten: Einen längeren Karten- oder Glossar-Auftrag starten, nach einem fertigen Teil die App beenden und neu öffnen. Stehen Auftrag, Fortschritt und bisherige Ergebnisse noch da? Startet das Modell erst nach **Erneut versuchen**, ohne die fertigen Teile zu wiederholen?
+- [ ] **Dateien → Lernzusammenfassung erstellen** bei einer längeren Testdatei: Zählt der Fortschritt bis zum letzten Teil? Behandelt der Entwurf auch Themen vom Ende der Datei? Stimmen Seiten/Folien/Abschnitte der Belege und die Aussagen am Original?
+- [ ] Vor dem Start nennt der Dialog die Anzahl der Teile und eine Dauer. Wie lange braucht **ein Teil** wirklich auf dem Intel-MacBook? (Zahl zurückmelden, die Schätzung wird danach angepasst.)
+- [ ] Zusammenfassung von `Salti_2014_Dissonance_Memory.pdf`: Kommt die Diskussion von S. 7 vor (z. B. Gedächtnis/Wahl), statt dort nur „Literaturverzeichnis“ zu stehen?
+- [ ] Laufenden Auftrag (Karten, Glossar oder Zusammenfassung) **Abbrechen**: Steht „Abgebrochen“ da, und setzt **Erneut versuchen** nach dem letzten fertigen Teil fort? **Ausblenden**: Verschwindet der Hinweis, und bleiben die Karten/Begriffe?
+- [ ] KI-Notiz speichern (Chat oder Zusammenfassung), Félix beenden, **ohne** „Fertig“ zu klicken, neu starten: Findet die Suche den Inhalt der Notiz nach dem Einlesen?
+- [ ] Einen Zusammenfassungs-Auftrag unterbrechen und die App neu starten. **Erneut versuchen**: Bleiben fertige Teile erhalten, und erscheint am Ende ein vollständiger Entwurf?
+- [ ] **Entwurf prüfen**: Vorschau ausschalten, Text und Namen bearbeiten. **Schließen** oder Escape: Wird vor dem Verwerfen dieser Änderungen gefragt? Ohne Änderungen schließen und erneut öffnen: Ist der ursprüngliche Entwurf noch da?
+- [ ] **Als Notiz speichern**, Text im Notiz-Editor prüfen und **Fertig** klicken. App neu starten und bei der Zusammenfassung **Notiz öffnen**: Öffnet sich dieselbe Notiz, ohne zweite Datei? Wird sie erst nach **Fertig** durchsuchbar?
+- [ ] Nur mit Testdaten: Nach einem abgebrochenen Auftrag die Quelldatei ändern und neu einlesen. Verhindert der alte Auftrag das Mischen der alten und neuen Inhalte mit einem verständlichen Hinweis? Ein neuer Auftrag soll funktionieren.
 - [ ] Eine Statistik-Frage im Chat (z. B. „Wie berechnet man die Varianz?“): Sehen Formeln wie Formeln aus?
 - [ ] **Dateien → Mitschreiben** mit Folien daneben: ein paar Stichpunkte, **fett**, eine Überschrift, **Folie**. Hinausklicken: sieht es gut aus? Klick auf „Folie …“: springen die Folien dorthin? **Fertig**: ist die Datei unter „Notizen“, und findet der Chat danach den Inhalt?
 

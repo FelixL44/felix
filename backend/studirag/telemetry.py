@@ -105,7 +105,7 @@ ERROR = choice(
 # Félix fragt nach: abwechselnd, nach zwei Wochen einmal die Frage „Wie enttäuscht wärst du …“ (sehr/etwas/gar nicht)
 FEEDBACK = ("geholfen", "genervt", "enttaeuscht")
 WEEK = 7 * 86400
-PLACE = choice("einlesen", "chat", "karten", "glossar", "abfrage", "einstellungen", "dateien", "oberflaeche", "sonst")
+PLACE = choice("einlesen", "chat", "karten", "glossar", "zusammenfassung", "abfrage", "einstellungen", "dateien", "oberflaeche", "sonst")
 
 EVENTS: dict[str, dict[str, Callable]] = {
     "app_start": {

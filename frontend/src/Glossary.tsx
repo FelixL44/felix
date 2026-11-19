@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, send, type CardSource, type Term, type Tree } from './api'
-import { CardEditor, fileOptions, useJobs } from './Cards'
+import { CardEditor, fileOptions } from './Cards'
+import { CancelJob, JobFailures, useJobs } from './Jobs'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { Rich } from './Markdown'
@@ -21,7 +22,7 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
   useEffect(() => {
     load().catch((e) => setError(e.message))
   }, [load])
-  const jobs = useJobs('glossary', moduleId, load)
+  const { jobs, error: jobError } = useJobs('glossary', moduleId, load)
 
   async function collect() {
     const options = fileOptions(tree, moduleId)
@@ -60,7 +61,6 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
   const needle = filter.trim().toLocaleLowerCase('de')
   const shown = terms.filter((t) => `${t.term} ${t.definition}`.toLocaleLowerCase('de').includes(needle))
   const running = jobs.filter((j) => j.status === 'waiting' || j.status === 'running')
-  const failed = jobs.filter((j) => j.status === 'error')
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -78,13 +78,10 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
       {running.map((j) => (
         <p key={j.id} role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
           Félix sammelt Begriffe aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf den vorigen Auftrag)' : ''}
+          <CancelJob job={j} />
         </p>
       ))}
-      {failed.map((j) => (
-        <p key={j.id} role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
-          Begriffe aus „{j.file}“ konnten nicht gesammelt werden: {j.error}
-        </p>
-      ))}
+      <JobFailures jobs={jobs} error={jobError} />
       {error && (
         <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
           {error}

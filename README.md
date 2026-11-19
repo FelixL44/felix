@@ -45,6 +45,19 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
   „wird gelesen“. Bei vielen oder langen Dateien kann das beim ersten Mal eine Weile dauern. Du kannst trotzdem weiterarbeiten.
 - „nicht durchsuchbar“ heißt: Die Datei ist gespeichert, aber ihr Inhalt fließt nicht in die Antworten ein (z. B. SPSS-Dateien).
 
+**Lernzusammenfassung aus einer Datei (Bereich „Dateien“)**
+- Bei einer eingelesenen Datei die Aktionen mit der Maus oder Tastatur-Fokus einblenden und **Lernzusammenfassung erstellen** wählen.
+  Félix verarbeitet alle eingelesenen Textabschnitte der Datei. Bei langen Unterlagen kann das auf älteren Laptops lange dauern.
+- Unter **Lernzusammenfassungen** siehst du den Fortschritt. **Entwurf prüfen** öffnet das Ergebnis mit Datei- und Seitenbelegen
+  (bei Textdateien mit Abschnittsnamen). Vorschau ausschalten, um den Text zu bearbeiten.
+- **Prüfe Aussagen und Belege am Original.** Auch wenn alle Textabschnitte verarbeitet wurden, kann das Modell Inhalte auslassen,
+  falsch zusammenfassen oder einen unpassenden Beleg wählen. Die Zusammenfassung ersetzt die Unterlage nicht.
+- Eindeutig als „References“, „Bibliography“ oder „Literaturverzeichnis“ gegliederte Teile werden als Literaturverzeichnis
+  mit Quellenhinweis gekennzeichnet, statt aus Literaturtiteln Lerninhalte abzuleiten. Bei nicht erkannten Überschriften
+  gilt diese Erkennung nicht; prüfe den Entwurf deshalb auch darauf.
+- Namen wählen und **Als Notiz speichern**: Die geprüfte Fassung öffnet sich im Notiz-Editor. Erst mit **Fertig** wird sie
+  für die Suche eingelesen. Der Entwurf und die Verknüpfung zur gespeicherten Notiz bleiben nach einem Neustart erhalten.
+
 **Fragen stellen (Bereich „Chat“)**
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
 - Für eine bestimmte Auswahl: **Nur ausgewählte Dateien verwenden** anhaken und eine oder mehrere eingelesene Dateien wählen.
@@ -109,6 +122,12 @@ was in deinen Unterlagen steht, mit Quelle. Die nächste Frage bereitet Félix s
 Datei heraussuchen, **Neuer Begriff** legt selbst einen an. Über das Suchfeld findest du einen Begriff schnell wieder.
 
 Prüf, was Félix vorschlägt, kurz nach: Das Modell kann sich irren, deshalb steht überall die Quelle dabei.
+
+**Unterbrochene Aufträge:** Fortschritt und bereits gespeicherte Ergebnisse von Karteikarten, Glossar und Lernzusammenfassungen
+bleiben nach dem Beenden erhalten. Beim nächsten Start zeigt Félix den Auftrag als **unterbrochen**. **Erneut versuchen** setzt
+nach dem letzten vollständig gespeicherten Teil fort; der gerade laufende Teil wird neu erzeugt. Das passiert erst nach deinem Klick.
+Ist die Quelldatei inzwischen anders eingelesen oder in ein anderes Modul verschoben worden, starte dort einen neuen Auftrag.
+Aufträge aus älteren App-Versionen konnten ihren Status noch nicht speichern; bereits erzeugte Karten und Begriffe bleiben erhalten.
 
 **Hell oder dunkel:** Unter **Einstellungen → Darstellung**. Normalerweise richtet sich Félix nach deinem Mac.
 
