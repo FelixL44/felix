@@ -55,6 +55,9 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
   ein Klick öffnet die Datei an der Stelle, und die Stelle ist gelb markiert (bei eingescannten PDFs nur die Seite).
 - **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
 - Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
+- **Als Notiz speichern** unter einer fertigen Antwort: Modul und Namen wählen. Frage, Antwort und Quellen landen als
+  Markdown-Datei im Ordner „Notizen“, mit dem Hinweis „KI-generiert“. Die Notiz öffnet sich zum Prüfen und Bearbeiten;
+  erst mit **Fertig** liest Félix sie für die Suche und Lernfunktionen ein. Der ursprüngliche Chat bleibt erhalten.
 - Auf älteren Laptops kann die erste Antwort eine Minute und länger dauern. **Schnellmodus** (Haken oben rechts im Chat):
   Félix liest nur die 3 besten Stellen statt 5 und antwortet knapper. Das ist spürbar schneller, findet aber etwas
   seltener die richtige Stelle. Bei wichtigen Fragen ohne Schnellmodus nachfragen.

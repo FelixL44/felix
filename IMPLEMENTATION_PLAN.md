@@ -8,7 +8,7 @@ Date: 2026-11-19
 - Reuse SQLite, LanceDB, the existing React components and the current streaming protocol.
 - Preserve existing files, chat histories and module/folder chat behavior.
 - Do not commit, push, or create a pull request. The user runs the Git/GitHub commands.
-- Selected-file chat is implemented. The other five improvements remain planned.
+- Selected-file chat and saving answers as notes are implemented. The remaining four improvements stay planned.
 
 ## 1. Chat with selected files — implemented
 
@@ -47,12 +47,31 @@ Date: 2026-11-19
 - Browser verification could not run because the browser access host was unavailable. Safari/pywebview and Intel/Windows manual checks remain pending.
 - To check manually with synthetic uploads: create a new chat, enable “Nur ausgewählte Dateien verwenden”, select two files and ask a question. Verify the sources and saved selection, reopen the chat, and try the file-browser shortcut. Delete a selected test file and confirm the chat does not substitute other files.
 
-## 2. Save answers as notes — planned
+## 2. Save answers as notes — implemented
 
 - Add “Als Notiz speichern” to completed answers, with a destination module.
 - Reuse the existing Markdown note endpoints; save the question, answer and source references.
 - Label generated notes as AI-generated and allow review/editing before treating them as study material.
 - Test saved content, destination selection and failures without losing the original answer.
+
+### Implementation
+
+- Add the action below saved, completed chat answers. Choose a destination module (current module first) and a note name using the existing dialogs.
+- Preserve the full question, answer, citation numbers and source labels/locations in Markdown, with a visible AI-generated label.
+- Extend the existing note creation endpoint with optional initial text, written in the same atomic file operation as the new note. Existing blank-note callers keep working.
+- Open the existing note editor after saving; index the note only when the user finishes reviewing it with “Fertig”.
+- Keep the original chat unchanged on cancellation or errors. Do not add a model call, dependency or database migration.
+- Verify Markdown formatting with Node's built-in test runner and initial content, destinations, collisions and write failures with backend tests.
+- Reset the shared dialog's input between differently titled steps, so the module selection cannot become the following note name.
+
+### Results (2026-11-19)
+
+- Full backend suite: **189 passed, 5 skipped**, run outside the sandbox for loopback test servers and Apple Vision OCR. The focused notes/chat run passed all **43** tests.
+- Frontend: **3 tests passed** with `npm test`; lint completed with pre-existing warnings and the production build passed with the existing bundle-size warning.
+- Tests cover question/answer formatting, formulas, citation numbers, uncited-source labelling, module/folder destinations, delayed indexing, filename collisions, input validation and atomic rollback after a failed file write.
+- Existing blank-note callers remain compatible. No model call, dependency or database migration was added. No commit, push or pull request was created.
+- Browser access was checked again but the browser host remains unavailable; visual Safari/pywebview and target-hardware checks are pending.
+- Manual checks are listed in `TESTEN.md`: verify the selected module and note name, cancel without creating a file, review/edit the saved note, and confirm “Fertig” indexes it while the original chat stays intact.
 
 ## 3. Detect incomplete model output — planned
 

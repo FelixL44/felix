@@ -283,14 +283,15 @@ class Store:
             candidate = f"{stem} ({n}){suffix}"
         return candidate
 
-    def create_note(self, folder_id: int, title: str) -> int:
+    def create_note(self, folder_id: int, title: str, text: str | None = None) -> int:
         """Neue Mitschrift als Markdown-Datei; in einem Modul landet sie in dessen Ordner „Notizen“, falls es ihn gibt."""
         title = clean_name(title)
         if self.folder(folder_id)["parent_id"] is None:
             notes = self.conn.execute("SELECT id FROM folders WHERE parent_id = ? AND name = 'Notizen'", (folder_id,)).fetchone()
             folder_id = notes["id"] if notes else folder_id
-        # Nicht gleich einlesen: nur die Überschrift ergäbe „Kein Text gefunden“ als Fehler; eingelesen wird bei „Fertig“
-        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(f"# {title}\n\n".encode()), status="done")
+        # Erst bei „Fertig“ einlesen: KI-Notizen vorher prüfen, leere Mitschriften enthalten nur den Titel.
+        content = text if text is not None else f"# {title}\n\n"
+        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(content.encode("utf-8")), status="done")
         assert file_id is not None  # nur versteckte Namen werden übersprungen, clean_name lässt keine zu
         return file_id
 

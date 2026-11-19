@@ -17,7 +17,8 @@ export function useDialog() {
     state?.resolve(value)
     setState(null)
   }
-  return { ask, dialog: state && <DialogView {...state} onClose={close} /> }
+  // React kann aufeinanderfolgende Dialoge bündeln; jeder Schritt braucht seinen eigenen Eingabewert.
+  return { ask, dialog: state && <DialogView key={state.title} {...state} onClose={close} /> }
 }
 
 function DialogView({ title, message, input, options, confirm = 'OK', danger, onClose }: Ask & { onClose: (v: string | null) => void }) {

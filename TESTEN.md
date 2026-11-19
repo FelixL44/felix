@@ -26,6 +26,11 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 - [ ] Eine Frage zu deinen Dateien: Stimmt die Antwort? Öffnet ein Klick auf eine Quelle die richtige Seite?
 - [ ] Eine Frage, die nicht in den Dateien steht: Sagt Félix, dass es nichts gefunden hat?
 - [ ] Wie lange bis zum ersten Wort? Mit und ohne **Schnellmodus**.
+- [ ] Unter einer fertigen Antwort **Als Notiz speichern**: Modul und Namen wählen. Steht im Namensfeld „Chatnotiz …“ statt einer Modulnummer?
+- [ ] Öffnet sich die Notiz zum Bearbeiten? Sind Frage, Antwort, Formeln, Quellen mit Seiten/Folien und der Hinweis **KI-generiert** erhalten?
+- [ ] Notiz prüfen, einen Satz ändern und **Fertig** klicken: Liegt die Markdown-Datei im gewählten Modul unter „Notizen“, und ist die ursprüngliche Chat-Antwort unverändert?
+- [ ] Noch einmal **Als Notiz speichern**, aber im Modul- oder Namensdialog **Abbrechen**: Bleibt der Chat erhalten und wird keine weitere Notiz angelegt?
+- [ ] Dieselbe Antwort in einem anderen Modul speichern, auch aus **Alle Module** heraus. Einen bereits vergebenen Notiznamen mit anderem Inhalt verwenden: Bleibt die ältere Notiz unverändert?
 
 ## 4. Suchen und Lernen
 - [ ] Suchfeld oben links: Findet es die richtigen Stellen?

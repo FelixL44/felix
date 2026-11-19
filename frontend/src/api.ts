@@ -100,6 +100,22 @@ export function track(name: string, props: Record<string, string | number | bool
 
 export const rawUrl = (id: number, download = false) => `/api/files/${id}/raw${download ? '?download=1' : ''}`
 
+export function chatNoteText(title: string, question: string, message: Message): string {
+  const sources = message.sources ?? []
+  const cited = sources.filter((s) => message.content.includes(`[${s.n}]`))
+  const references = cited.length ? cited : sources
+  return [
+    `# ${title}`,
+    '**KI-generiert von Félix. Bitte anhand der Quellen prüfen.**',
+    `## Frage\n\n${question}`,
+    `## Antwort\n\n${message.content}`,
+    references.length
+      ? `## ${cited.length ? 'Quellen' : 'Gefundene Stellen (nicht in der Antwort zitiert)'}\n\n` +
+        references.map((s) => `- [${s.n}] ${s.label} — ${[s.module, s.folder].filter(Boolean).join(' / ')}`).join('\n')
+      : '',
+  ].filter(Boolean).join('\n\n') + '\n'
+}
+
 /** Antwort im Chat als Strom von Ereignissen (eine JSON-Zeile je Ereignis). */
 export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void) {
   const res = await fetch(`/api/chats/${chatId}/messages`, {

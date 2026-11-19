@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, folderPaths, send, streamChat, track, type ChatRow, type Message, type Source, type Tree } from './api'
+import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type ChatRow, type Message, type Source, type Tree } from './api'
 import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
@@ -11,13 +11,14 @@ type Props = {
   moduleId: number | null
   initialFileId: number | null
   openSource: (s: Source) => void
+  onNoteCreated: (file: { id: number; name: string }) => void
   fastMode: boolean
   setFastMode: (on: boolean) => void
-  onBusy: (busy: boolean) => void // solange eine Antwort läuft, fragt Félix nicht nach Rückmeldung
+  onBusy: (busy: boolean) => void // während Antworten und Notiz-Dialogen fragt Félix nicht nach Rückmeldung
   canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
 }
 
-export function Chat({ tree, name, moduleId, initialFileId, openSource, fastMode, setFastMode, onBusy, canRate }: Props) {
+export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, onBusy, canRate }: Props) {
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -25,10 +26,11 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, fastMode
   const [scope, setScope] = useState('') // '' = ganzes Modul bzw. alle Module
   const [selectedFiles, setSelectedFiles] = useState<number[] | null>(initialFileId === null ? null : [initialFileId])
   const [busy, setBusy] = useState(false)
+  const [savingNote, setSavingNote] = useState(false)
   useEffect(() => {
-    onBusy(busy)
+    onBusy(busy || savingNote)
     return () => onBusy(false)
-  }, [busy, onBusy])
+  }, [busy, savingNote, onBusy])
   const [waiting, setWaiting] = useState<number | null>(null) // Sekunden bis zum ersten Wort
   const [error, setError] = useState<string | null>(null)
   const [cardFrom, setCardFrom] = useState<{ front: string; back: string; source?: Source } | null>(null)
@@ -78,6 +80,39 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, fastMode
 
   function update(change: (last: Message) => Message) {
     setMessages((m) => [...m.slice(0, -1), change(m[m.length - 1])])
+  }
+
+  async function saveNote(question: string, message: Message) {
+    if (savingNote) return
+    setSavingNote(true)
+    setError(null)
+    try {
+      const modules = tree.folders
+        .filter((f) => f.parent_id === null && f.id !== tree.inbox)
+        .sort((a, b) => Number(b.id === moduleId) - Number(a.id === moduleId) || byName(a, b))
+      if (!modules.length) throw new Error('Bitte zuerst ein Modul anlegen, in dem die Notiz gespeichert werden kann.')
+      const target = await ask({
+        title: 'Notiz in welchem Modul speichern?',
+        options: modules.map((m) => ({ value: String(m.id), label: m.name })),
+        confirm: 'Weiter',
+      })
+      if (target === null) return
+      const title = await ask({
+        title: 'Wie soll die Notiz heißen?',
+        input: `Chatnotiz ${new Date().toLocaleDateString('de-DE')}`,
+        message: 'Frage, Antwort und Quellen werden als KI-generierte Notiz gespeichert. Danach kannst du sie prüfen und bearbeiten. Erst mit „Fertig“ liest Félix sie ein.',
+        confirm: 'Speichern und prüfen',
+      })
+      if (title === null) return
+      const note = await send<{ id: number; name: string }>('POST', '/notes', {
+        folder_id: Number(target), title: title.trim(), text: chatNoteText(title.trim(), question, message),
+      })
+      onNoteCreated(note)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSavingNote(false)
+    }
   }
 
   async function submit() {
@@ -251,6 +286,9 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, fastMode
                 message={m}
                 canRate={canRate}
                 onSource={openSource}
+                savingNote={savingNote}
+                onSaveNote={m.id != null && !m.error && !(busy && i === messages.length - 1)
+                  ? () => saveNote(messages[i - 1]?.content ?? '', m) : undefined}
                 onSaveCard={
                   busy && i === messages.length - 1
                     ? undefined
@@ -330,7 +368,9 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, fastMode
   )
 }
 
-function Answer({ message, canRate, onSource, onSaveCard }: { message: Message; canRate: boolean; onSource: (s: Source) => void; onSaveCard?: () => void }) {
+function Answer({ message, canRate, onSource, onSaveCard, onSaveNote, savingNote }: {
+  message: Message; canRate: boolean; onSource: (s: Source) => void; onSaveCard?: () => void; onSaveNote?: () => void; savingNote: boolean
+}) {
   const sources = message.sources ?? []
   const cited = sources.filter((s) => message.content.includes(`[${s.n}]`))
   const others = sources.filter((s) => !cited.includes(s))
@@ -389,6 +429,9 @@ function Answer({ message, canRate, onSource, onSaveCard }: { message: Message; 
           <button onClick={onSaveCard} className="text-gray-500 hover:text-blue-700 hover:underline">
             Als Karteikarte speichern
           </button>
+          {onSaveNote && <button disabled={savingNote} onClick={onSaveNote} className="text-gray-500 hover:text-blue-700 hover:underline disabled:opacity-50">
+            Als Notiz speichern
+          </button>}
         </div>
       )}
       {others.length > 0 && message.content && (
