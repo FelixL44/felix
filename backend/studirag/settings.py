@@ -3,15 +3,14 @@
 import json
 import sqlite3
 import time
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from .api import store
-from .providers import Ollama, ProviderError, get_provider, short
-from .storage import Conflict, Store
+from .providers import Ollama, ProviderError, get_provider, local_url, short
+from .storage import Conflict, Store, UserError
 from .telemetry import feedback_question
 
 # shortcut: nach dem Tempotest auf dem Intel-Mac ggf. ein kleineres Modell wählen (3–4B statt 7B)
@@ -58,19 +57,14 @@ def save(conn: sqlite3.Connection, changes: dict) -> None:
         )
 
 
-def is_local(url: str) -> bool:
-    return urlparse(url).hostname in ("localhost", "127.0.0.1", "::1")
-
-
 def remote_warning(s: dict) -> str | None:
-    """Dauerhafter Hinweis, sobald Text den Rechner verlassen kann."""
-    if not is_local(s["ollama_url"]):
-        return (
-            "Achtung: Ollama läuft nicht auf diesem Rechner. Beim Indexieren werden ganze Dokumente "
-            "und im Chat Textausschnitte aus deinen Unterlagen an diesen Server geschickt."
-        )
-    if s["provider"] == "openai" and not is_local(s["openai_url"]):
-        return "Achtung: Der Chat nutzt einen Server außerhalb dieses Rechners. Textausschnitte aus deinen Unterlagen verlassen den Rechner."
+    """Alte Einstellungen sichtbar lassen, ihre Verwendung aber blockieren."""
+    try:
+        local_url(s["ollama_url"])
+        if s["provider"] == "openai":
+            local_url(s["openai_url"])
+    except ProviderError:
+        return "Die gespeicherte Modell-Adresse wurde blockiert. Félix nutzt nur Server auf diesem Rechner. Bitte unter Einstellungen eine lokale Adresse eintragen."
     return None
 
 
@@ -112,6 +106,15 @@ def put_settings(body: SettingsIn, request: Request, s: Store = Depends(store)):
     current = load(s.conn)
     changes = body.model_dump(exclude_unset=True, exclude={"confirm_reindex"})
     changes = {k: v for k, v in changes.items() if v is not None}
+    try:
+        for key in ("ollama_url", "openai_url"):
+            if key in changes and changes[key]:
+                changes[key] = local_url(changes[key])
+        active_url = f"{changes.get('provider', current['provider'])}_url"
+        if "provider" in changes or active_url in changes:
+            local_url(changes.get(active_url, current[active_url]))
+    except ProviderError as e:
+        raise UserError(str(e)) from None
     new_embed = "embed_model" in changes and changes["embed_model"] != current["embed_model"]
     if new_embed and not body.confirm_reindex:
         raise Conflict(
@@ -140,9 +143,11 @@ def check(s: Store = Depends(store)):
 
 
 def problems(s: dict) -> list[dict]:
+    if warning := remote_warning(s):
+        return [{"title": "Modell-Adresse blockiert", "help": warning}]
     found = []
     try:
-        tags = httpx.get(f"{s['ollama_url'].rstrip('/')}/api/tags", timeout=5).json()["models"]
+        tags = httpx.get(f"{local_url(s['ollama_url'])}/api/tags", timeout=5, trust_env=False, follow_redirects=False).json()["models"]
         installed = {short(m["name"]) for m in tags}
     except (httpx.HTTPError, ValueError, KeyError):
         return [

@@ -1,8 +1,8 @@
-"""Die „Hülle“ ums Sprachmodell: Ollama (Standard) und OpenAI-kompatible Server (LM Studio, llama.cpp, EU-Anbieter).
+"""Die „Hülle“ ums Sprachmodell: lokales Ollama (Standard) und lokale OpenAI-kompatible Server.
 
 Ein weiterer Provider braucht nur eine Klasse mit list_models(), chat_stream() und complete_json() und einen Eintrag in PROVIDERS.
 Embeddings laufen immer über Ollama: Beim Indexieren gehen ganze Dokumente an das Modell, die sollen den
-Rechner nie verlassen, auch wenn der Chat einen externen Server nutzt.
+Rechner nie verlassen.
 """
 
 import json
@@ -29,13 +29,31 @@ class EmbedderUnavailable(ProviderError):
     """Ollama fehlt oder das Embedding-Modell ist nicht geladen; die Indexierung pausiert."""
 
 
+def local_url(url: str) -> str:
+    """Nur Loopback; denselben URL-Parser wie die HTTP-Anfragen verwenden."""
+    try:
+        parsed = httpx.URL(url)
+        if (parsed.scheme in ("http", "https") and parsed.host in ("localhost", "127.0.0.1", "::1")
+                and (parsed.port is None or 1 <= parsed.port <= 65535)
+                and not parsed.userinfo and not parsed.query and not parsed.fragment):
+            # localhost nicht über DNS/hosts auflösen: Dokumente bleiben garantiert an Loopback adressiert.
+            return str(parsed.copy_with(host="127.0.0.1" if parsed.host == "localhost" else parsed.host)).rstrip("/")
+    except (httpx.InvalidURL, ValueError, TypeError):
+        pass
+    raise ProviderError("Félix erlaubt nur Modell-Server auf diesem Rechner. Bitte eine lokale Adresse mit 127.0.0.1, localhost oder [::1] verwenden.")
+
+
 def short(name: str) -> str:
     return name.removesuffix(":latest")
 
 
 def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     try:
-        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT)
+        url = local_url(url)
+    except ProviderError as e:
+        raise EmbedderUnavailable(str(e)) from None
+    try:
+        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT, trust_env=False, follow_redirects=False)
     except httpx.TransportError:
         raise EmbedderUnavailable("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
     if r.status_code == 404:
@@ -50,7 +68,10 @@ def warm_up(settings: dict, model: str) -> None:
     Das erste Laden kostet sonst bis zu einer Minute (Windows-Test: erste Antwort 50 s, danach 5–7 s).
     num_ctx muss zur echten Anfrage passen, sonst lädt Ollama das Modell noch einmal neu (gemessen).
     """
-    url = settings["ollama_url"].rstrip("/")
+    try:
+        url = local_url(settings["ollama_url"])
+    except ProviderError:
+        return  # Vorladen darf nie stören; der Konfigurationsfehler steht im Banner.
     calls = []
     if model and settings["provider"] == "ollama":
         options = {"num_ctx": settings["num_ctx"]}
@@ -59,14 +80,15 @@ def warm_up(settings: dict, model: str) -> None:
     calls.append(("/api/embed", {"model": settings["embed_model"], "input": "x", "keep_alive": "30m"}))
     for path, body in calls:
         try:
-            httpx.post(f"{url}{path}", json=body, timeout=TIMEOUT)
+            httpx.post(f"{url}{path}", json=body, timeout=TIMEOUT, trust_env=False, follow_redirects=False)
         except httpx.HTTPError:
             pass
 
 
 def _open_stream(url: str, body: dict, headers: dict, unreachable: str) -> tuple[httpx.Client, httpx.Response]:
     """Startet eine Streaming-Anfrage; Verbindungsfehler werden schon hier zu ProviderError (vor dem ersten Token)."""
-    client = httpx.Client(timeout=TIMEOUT)
+    url = local_url(url)
+    client = httpx.Client(timeout=TIMEOUT, trust_env=False, follow_redirects=False)
     try:
         return client, client.send(client.build_request("POST", url, json=body, headers=headers), stream=True)
     except httpx.TransportError:
@@ -93,19 +115,22 @@ def _check_finish(reason: str | None) -> None:
 
 class Ollama:
     def __init__(self, settings: dict):
-        self.url, self.settings = settings["ollama_url"].rstrip("/"), settings
+        self.url, self.settings = local_url(settings["ollama_url"]), settings
 
     def list_models(self) -> list[str]:
         try:
-            models = httpx.get(f"{self.url}/api/tags", timeout=5).json()["models"]
+            response = httpx.get(f"{self.url}/api/tags", timeout=5, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
             raise ProviderError("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+        if response.status_code != 200:
+            raise ProviderError(f"Ollama meldet einen Fehler (HTTP {response.status_code}).")
+        models = response.json()["models"]
         return sorted(short(m["name"]) for m in models if m.get("details", {}).get("family") not in EMBEDDING_FAMILIES)
 
     def thinks(self, model: str) -> bool:
         """Kann das Modell „denken“ (z. B. qwen3)? Manche denken immer, auch mit think=false."""
         try:
-            return "thinking" in httpx.post(f"{self.url}/api/show", json={"model": model}, timeout=10).json().get("capabilities", [])
+            return "thinking" in httpx.post(f"{self.url}/api/show", json={"model": model}, timeout=10, trust_env=False, follow_redirects=False).json().get("capabilities", [])
         except (httpx.HTTPError, ValueError):
             return False
 
@@ -173,7 +198,7 @@ class Ollama:
             "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},
         }
         try:
-            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT)
+            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
             raise ProviderError(f"Ollama ist nicht erreichbar ({self.url}). Bitte die Ollama-App starten.") from None
         if r.status_code == 404:
@@ -199,10 +224,10 @@ def _parse_json(text: str | None) -> dict:
 
 class OpenAICompatible:
     def __init__(self, settings: dict):
-        self.url, self.settings = settings["openai_url"].rstrip("/"), settings
-        self.headers = {"Authorization": f"Bearer {settings['openai_api_key']}"} if settings["openai_api_key"] else {}
-        if not self.url:
+        if not settings["openai_url"]:
             raise ProviderError("Bitte in den Einstellungen die Adresse des Servers eintragen (meist mit /v1 am Ende).")
+        self.url, self.settings = local_url(settings["openai_url"]), settings
+        self.headers = {"Authorization": f"Bearer {settings['openai_api_key']}"} if settings["openai_api_key"] else {}
 
     def _error(self, status: int, detail: str) -> ProviderError:
         if status in (401, 403):
@@ -213,7 +238,7 @@ class OpenAICompatible:
 
     def list_models(self) -> list[str]:
         try:
-            r = httpx.get(f"{self.url}/models", headers=self.headers, timeout=10)
+            r = httpx.get(f"{self.url}/models", headers=self.headers, timeout=10, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
             raise ProviderError(f"Der Server unter {self.url} ist nicht erreichbar.") from None
         if r.status_code != 200:
@@ -275,7 +300,7 @@ class OpenAICompatible:
             "response_format": {"type": "json_schema", "json_schema": {"name": "antwort", "schema": schema}},
         }
         try:
-            r = httpx.post(f"{self.url}/chat/completions", json=body, headers=self.headers, timeout=SLOW_TIMEOUT)
+            r = httpx.post(f"{self.url}/chat/completions", json=body, headers=self.headers, timeout=SLOW_TIMEOUT, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
             raise ProviderError(f"Der Server unter {self.url} ist nicht erreichbar.") from None
         if r.status_code != 200:

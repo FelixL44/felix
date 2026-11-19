@@ -256,7 +256,11 @@ def test_warmup_loads_the_model_of_the_area_in_the_background(c, monkeypatch):
 def test_warm_up_asks_ollama_with_the_same_context_length(monkeypatch):
     """Andere Kontextlänge als die echte Anfrage = Ollama lädt das Modell noch einmal (gemessen)."""
     sent = []
-    monkeypatch.setattr(providers.httpx, "post", lambda url, json, timeout: sent.append((url, json)))
+    def post(url, json, timeout, trust_env, follow_redirects):
+        assert trust_env is False and follow_redirects is False
+        sent.append((url, json))
+
+    monkeypatch.setattr(providers.httpx, "post", post)
     settings = {"ollama_url": "http://127.0.0.1:11434/", "embed_model": "bge-m3", "provider": "ollama", "num_ctx": 8192}
     providers.warm_up(settings, "qwen2.5:7b")
     assert sent == [
@@ -264,7 +268,7 @@ def test_warm_up_asks_ollama_with_the_same_context_length(monkeypatch):
         ("http://127.0.0.1:11434/api/embed", {"model": "bge-m3", "input": "x", "keep_alive": "30m"}),
     ]
     sent.clear()
-    providers.warm_up({**settings, "provider": "openai"}, "gpt")  # externer Chat-Server: nur das lokale Suchmodell
+    providers.warm_up({**settings, "provider": "openai"}, "gpt")  # anderer lokaler Chat-Server: nur das Suchmodell
     assert [url for url, _ in sent] == ["http://127.0.0.1:11434/api/embed"]
 
 

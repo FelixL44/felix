@@ -8,7 +8,7 @@ Date: 2026-11-19
 - Reuse SQLite, LanceDB, the existing React components and the current streaming protocol.
 - Preserve existing files, chat histories and module/folder chat behavior.
 - Do not commit, push, or create a pull request. The user runs the Git/GitHub commands.
-- Selected-file chat, saving answers as notes and incomplete-output detection are implemented. The remaining three improvements stay planned.
+- The first four improvements are implemented. Job recovery and study summaries remain planned.
 
 ## 1. Chat with selected files — implemented
 
@@ -98,12 +98,33 @@ Date: 2026-11-19
 - `git diff --check` passed. No commits, pushes or pull requests were created; unrelated pre-existing edits remain untouched.
 - Live Ollama/provider and target-hardware checks remain pending. Successful termination metadata cannot identify omissions in an otherwise normally completed answer.
 
-## 4. Enforce local-only processing — planned
+## 4. Enforce local-only processing — implemented
 
 - Reject remote inference endpoints at settings validation and before content-bearing requests.
 - Handle remote endpoints already stored in settings with a readable local error.
 - Cover embeddings, chat and learning functions; preserve consent-based telemetry separately.
 - Test blocked remote destinations without making external requests.
+
+### Implementation
+
+- Use one URL validator shared by settings, model providers, embeddings, setup and connection checks. Accept HTTP(S) on `127.0.0.1`, `localhost` and `[::1]` only; pin `localhost` to `127.0.0.1` before requests.
+- Reject remote/LAN addresses, credentials in URLs, query strings, fragments and malformed addresses before any model request.
+- Disable environment proxies and redirect following for model HTTP requests, so approved local addresses cannot redirect document content elsewhere.
+- Validate changed addresses before saving settings. Leave legacy remote values visible for repair, but block their use and explain the block in the existing banner.
+- Keep local OpenAI-compatible servers available and update the settings text to describe local providers only.
+- Preserve model downloads via local Ollama and consent-based PostHog separately; do not change telemetry's outbound policy.
+- Test address parsing, stored legacy settings, all content-bearing routes, proxy handling, redirects and continued local operation using synthetic inputs.
+- Boundary: Félix controls its own request destinations. The configured local model service must also execute models locally; it must not forward content to a cloud backend. The app cannot enforce another process's outbound policy.
+
+### Results (2026-11-19)
+
+- Full backend suite: **308 passed, 5 skipped**, including real Docling/OCR and the local setup test server. The focused provider/settings/chat run passed **158 tests** before the final provider-switch regression was added.
+- Frontend: **3 tests passed**, lint completed with pre-existing warnings, and the final production build passed with the existing bundle-size warning.
+- Tests cover explicit loopback addresses, malformed/remote/LAN addresses, credential/query/fragment rejection, no DNS lookup for rejected inputs, settings rollback and repair of stored legacy values.
+- Intercepted HTTP tests set dummy proxy variables and return remote 307 redirects; model, embedding, warmup, setup and connection requests stay addressed to loopback without following them.
+- Integration checks block chat/cards/glossary/quiz content from legacy remote providers. The actual app embedding path pauses indexing and leaves the file pending, with no HTTP request made.
+- Consent-based telemetry tests still pass. No dependency, database migration, commit, push or pull request was added; unrelated working-tree changes remain untouched.
+- Visual UI, live model-server and Intel/Windows hardware checks remain pending. Use locally executed models in the local server; forwarding by another process is outside this app's control.
 
 ## 5. Preserve background-job status — planned
 

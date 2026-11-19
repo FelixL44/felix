@@ -3,6 +3,8 @@
 import pytest
 
 from conftest import upload
+from studirag import settings
+from studirag.db import connect
 from studirag.providers import Ollama, OpenAICompatible
 from studirag.search import Index
 from studirag.settings import DEFAULTS
@@ -32,13 +34,57 @@ def test_invalid_values_are_rejected(client, bad):
     assert client.put("/api/settings", json=bad).status_code == 422
 
 
-def test_warning_when_text_leaves_the_computer(client):
-    s = client.put("/api/settings", json={"provider": "openai", "openai_url": "https://api.beispiel.eu/v1"}).json()
-    assert "verlassen den Rechner" in s["remote_warning"]
+@pytest.mark.parametrize("field,url", [
+    ("openai_url", "https://api.beispiel.eu/v1"),
+    ("ollama_url", "http://192.168.1.20:11434"),
+    ("ollama_url", "http://localhost.example:11434"),
+])
+def test_remote_addresses_are_rejected_without_saving_other_settings(client, field, url):
+    before = client.get("/api/settings").json()
+    r = client.put("/api/settings", json={field: url, "theme": "dark"})
+    assert r.status_code == 400 and "nur Modell-Server auf diesem Rechner" in r.json()["detail"]
+    assert client.get("/api/settings").json() == before
+
+
+def test_local_servers_are_allowed_and_localhost_is_pinned(client):
     s = client.put("/api/settings", json={"provider": "openai", "openai_url": "http://127.0.0.1:1234/v1"}).json()
     assert s["remote_warning"] is None  # LM Studio auf demselben Rechner
-    s = client.put("/api/settings", json={"ollama_url": "http://192.168.1.20:11434"}).json()
-    assert "ganze Dokumente" in s["remote_warning"]
+    s = client.put("/api/settings", json={"ollama_url": "http://localhost:11434/"}).json()
+    assert s["ollama_url"] == "http://127.0.0.1:11434" and s["remote_warning"] is None
+
+
+def test_stored_remote_addresses_stay_visible_but_cannot_be_used(client, monkeypatch):
+    conn = connect(client.app.state.db_path)
+    try:
+        settings.save(conn, {"provider": "openai", "openai_url": "https://old.example/v1", "ollama_url": "http://192.168.1.20:11434"})
+    finally:
+        conn.close()
+    current = client.get("/api/settings").json()
+    assert current["openai_url"] == "https://old.example/v1" and "blockiert" in current["remote_warning"]
+
+    def no_request(*args, **kwargs):
+        pytest.fail("Blockierte Adressen dürfen nicht einmal abgefragt werden.")
+
+    monkeypatch.setattr(settings.httpx, "get", no_request)
+    monkeypatch.setattr(settings.httpx, "post", no_request)
+    assert client.get("/api/models").status_code == 503
+    assert client.get("/api/setup").status_code == 503
+    assert client.post("/api/setup/pull").status_code == 503
+    assert client.post("/api/settings/check").json()["problems"][0]["title"] == "Modell-Adresse blockiert"
+    assert client.put("/api/settings", json={"telemetry": False}).status_code == 200
+    fixed = client.put("/api/settings", json={"provider": "ollama", "ollama_url": "http://127.0.0.1:11434"}).json()
+    assert fixed["remote_warning"] is None
+    assert client.put("/api/settings", json={"provider": "openai"}).status_code == 400
+
+
+def test_switching_to_a_stored_remote_ollama_is_rejected(client):
+    conn = connect(client.app.state.db_path)
+    try:
+        settings.save(conn, {"provider": "openai", "openai_url": "http://127.0.0.1:1234/v1", "ollama_url": "https://old.example"})
+    finally:
+        conn.close()
+    assert client.put("/api/settings", json={"provider": "ollama"}).status_code == 400
+    assert client.get("/api/settings").json()["provider"] == "openai"
 
 
 def test_new_embedding_model_needs_confirmation_and_reindexes(client, paragraphs_as_pages):

@@ -8,6 +8,9 @@ kein Dateiname, keine Frage und keine Antwort wird ins Internet geschickt. Damit
 Paper nicht in KI-Dienste außerhalb der EU zu laden. Einzige Ausnahme, nur wenn du zustimmst: eine anonyme Nutzungsstatistik
 (siehe „Datenschutz“ unten).
 
+Félix akzeptiert nur Modell-Server auf `127.0.0.1`, `localhost` oder `[::1]`. Auch dort bitte **lokal ausgeführte Modelle**
+wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst Inhalte weiterleitet, kann Félix nicht kontrollieren.
+
 ---
 
 ## 1. Einmal einrichten (ca. 30–60 Minuten, braucht Internet)
@@ -151,7 +154,7 @@ Dateien, die du in der App löschst, landen im Papierkorb und lassen sich dort w
 | Eine Datei zeigt „Fehler“ | Die Meldung darunter erklärt den Grund. Bei Bedarf mit der Maus über die Datei → **Erneut versuchen**. |
 | Antworten sind sehr langsam | Unter **Einstellungen** ein kleineres Chat-Modell wählen. Frag deinen Bruder, welches gut passt. |
 | Dateien im Finder geändert, App zeigt alten Stand | Im Bereich „Dateien“ auf **Neu einlesen** klicken. |
-| Gelber Hinweis „Achtung: … verlässt den Rechner“ | In den Einstellungen ist ein Server außerhalb deines Laptops eingetragen. Zurück auf „Ollama auf diesem Rechner“ stellen, wenn das nicht gewollt ist. |
+| Gelber Hinweis „Die gespeicherte Modell-Adresse wurde blockiert“ | Eine alte Einstellung zeigt auf einen fremden Server. Félix verwendet diese Adresse nicht. Unter Einstellungen die Ollama-Adresse auf `http://127.0.0.1:11434` korrigieren; für LM Studio eine lokale Server-Adresse wie `http://127.0.0.1:1234/v1` verwenden. |
 
 Wenn gar nichts geht: In `~/Library/Logs/Felix.log` steht, was beim Start passiert ist. Das hilft deinem Bruder bei der Fehlersuche.
 
