@@ -8,7 +8,7 @@ Date: 2026-11-19
 - Reuse SQLite, LanceDB, the existing React components and the current streaming protocol.
 - Preserve existing files, chat histories and module/folder chat behavior.
 - Do not commit, push, or create a pull request. The user runs the Git/GitHub commands.
-- The first four improvements are implemented. Job recovery and study summaries remain planned.
+- All six improvements are implemented. Target-hardware and visual browser checks remain pending.
 
 ## 1. Chat with selected files — implemented
 
@@ -126,19 +126,74 @@ Date: 2026-11-19
 - Consent-based telemetry tests still pass. No dependency, database migration, commit, push or pull request was added; unrelated working-tree changes remain untouched.
 - Visual UI, live model-server and Intel/Windows hardware checks remain pending. Use locally executed models in the local server; forwarding by another process is outside this app's control.
 
-## 5. Preserve background-job status — planned
+## 5. Preserve background-job status — implemented
 
 - Persist basic card/glossary job metadata in SQLite.
 - Mark unfinished jobs as interrupted after restart and retain the already saved results.
 - Offer an explicit retry with duplicate handling. Automatic mid-job resumption is outside this first version.
 - Test restart recovery and partial results.
 
-## 6. Generate study summaries — planned
+### Implementation
+
+- Move job metadata from process memory to SQLite. Mark waiting/running jobs interrupted on startup and shutdown.
+- Save each completed batch's results, counts and progress in one transaction. Explicit retry continues after the last committed batch; no automatic restart of model work.
+- Reject concurrent duplicate jobs, missing/moved source files and changed indexed content. Attempt numbers prevent an old worker from writing into a retried job.
+- Show retained-result counts and retry controls in cards, glossary and summaries. Existing cards and terms remain intact.
+
+### Results (2026-11-19)
+
+- An additive migration introduces job metadata and summary-part tables. Existing chats, cards, glossary and file records are preserved.
+- Tests cover reopening the app on the same database, continuing after a committed batch, duplicate active requests, stale attempts, shutdown during a model call, deleted/changed sources and transactional rollback of batch results and progress.
+- Card deduplication now also checks already stored questions for the same source/module; glossary uniqueness remains in place.
+- Failed/interrupted jobs show retained-result and batch counts. Polling and retry errors are visible; partial cards and terms refresh after a terminal job status.
+- No automatic model work after restart. The unfinished batch is generated again only on explicit retry. Job histories from older versions cannot be recovered because they were never persisted; existing results remain available.
+
+## 6. Generate study summaries — implemented
 
 - Start with one fixed “Lernzusammenfassung erstellen” action per file.
 - Reuse batching and background jobs, cover the whole document and keep page references.
 - Present a draft for review before saving it as a Markdown note.
 - Evaluate factual accuracy, coverage and runtime with the approved test corpus, including Intel hardware before release.
+
+### Implementation
+
+- Add “Lernzusammenfassung erstellen” to indexed files, using the shared persistent job queue and learning model.
+- Process every source batch in document order under the existing input-size bound. Store completed summary parts with the same progress checkpoints.
+- Require structured points with valid source-section references; build file/page labels in code. Reject empty, invalid or incomplete model output.
+- Identify explicit German/English bibliography headings in code and retain a source-labelled notice instead of asking the model to infer findings from titles. Process mixed batches using only their prose sections as model input.
+- Keep the completed Markdown draft local in SQLite. Review/edit it before saving it as a note; index only after the existing note editor's “Fertig” action.
+- Persist the saved note association to prevent duplicate note creation on retries/double clicks.
+- Add integration tests for coverage, checkpoint recovery, source references, input bounds, failure handling and note persistence. Record hardware/model-quality checks that cannot run here.
+
+### Results (2026-11-19)
+
+- Summary tests cover all batches in order, oversized input splitting without text/page loss, persisted parts, retry without repeated completed parts, invalid/empty/foreign-script output, bounded source numbers and correct page/slide/section units. Two additional cases verify that pure/mixed bibliography batches never send bibliography titles to the model and retain their source notice.
+- Reviewed text and the saved note association share the existing file-write transaction. Tests prove repeated saves return the same note without overwriting it, failed writes roll back, and new notes are indexed only after “Fertig”. Completed drafts survive source deletion; deleting their module removes its jobs.
+- Frontend uses the existing Markdown renderer, dialogs and note editor. Closing an edited review draft asks before discarding edits. No dependencies or telemetry content fields were added; the local-endpoint integration test now includes summaries.
+- Final automated checks: backend **334 passed, 5 skipped**, including real Docling/OCR, outside the filesystem sandbox for loopback servers and Apple Vision. Frontend **3 passed**; build passed; lint had **8 warnings, no errors** (existing patterns, including the moved mixed hook/component export). The existing bundle-size warning remains. `git diff --check` passed.
+- Live checks use approved `testdata/`, real Docling, fake embeddings and the existing local `qwen2.5:7b` model on M5. Both the temporary Ollama server and evaluation process run with native outbound-network blocking except loopback; no model downloads or telemetry.
+- `Wygotski.md`: four indexed sections, one batch, **24.8 seconds** including the initial model request. The draft covered the four topics with matching section labels but omitted details such as the Scaffolding attribution. This is a small spot check, not a quality score.
+- The initial English-paper run (`Mallinson_2018_Social_Conformity.pdf`, 62 chunks / 14 batches) stopped after **11 completed batches in 330 seconds** because a point or reference failed validation. The committed parts remained saved. The schema now also caps source numbers at the current batch size and the prompt distinguishes section numbers from literature citations.
+- Reopening the same temporary database and retrying processed only the remaining **3 batches in 78.8 seconds**, completing **14/14** parts with attempt 1. This draft, before the final bibliography handling, had 16,775 characters; the eleven retained parts were not regenerated.
+- Factual limitation found in that run: the model turned the 2012 university Board of Trustees election into a presidential election despite a valid page label. A **26.9-second** spot check with the revised precision prompt corrected that event, but still described an identity relationship imprecisely. Valid structure and labels do not prove semantic accuracy. Review against the original remains mandatory.
+- The completed long draft also inferred explanations from bibliography titles. A prompt-only follow-up still did that in three reference-only batches. The final implementation therefore handles the explicit headings “References”, “Bibliography” and “Literaturverzeichnis” in code, with a fixed notice and source labels, without giving these titles to the model. Two regression cases cover mixed and pure bibliography batches. Other or missing headings remain a known detection limit; this is not a general semantic filter. The complete long model run was not repeated after this final deterministic change.
+- Output consists of per-batch summaries without another global condensation pass; long papers can produce lengthy drafts. Timings above are individual development runs, not Intel performance claims. Safari/pywebview visual checks, Intel/Windows operation and broader factual-quality evaluation remain pending before release. The temporary local evaluation server was stopped afterwards.
+
+## Fixes after the independent review (2026-11-19)
+
+- **Bibliography detection needs reference lines, not only the heading.** In `Salti_2014_Dissonance_Memory.pdf` Docling puts ~3,300 characters of discussion text (two-column layout) under “References” on p. 7; the heading-only rule silently dropped it as “Literaturverzeichnis”. `summaries.is_bibliography()` now also requires ≥ 80 % of the body to be reference-like lines (numbered entry, year, doi/PMID/link, ≤ 600 characters). On the test papers: 28/28 real reference chunks skipped (Leyh, Mallinson, Schneck), both Salti discussion chunks go to the model. The earlier test used “Literaturtitel …” without any reference format and was changed to Docling-like reference lines.
+- **AI notes never finished are read in at the next start.** Notes created with text (chat note, summary) start as `done` without hash; if Félix was closed before “Fertig”, they stayed unsearchable forever. `Store.reconcile()` (start and “Neu einlesen”) now sets such `.md/.txt` notes with content beyond headings to `pending`; title-only notes stay as before.
+- **Jobs can be cancelled and hidden.** `POST /api/jobs/{id}/cancel` marks a waiting/running job interrupted (“Abgebrochen …”); the worker discards the in-flight answer via `active()` and “Erneut versuchen” continues after the last saved part. The current model call still finishes in the background before the next queued job starts. `DELETE /api/jobs/{id}` hides stopped jobs (results, cards and saved notes remain); summaries ask before removing an unsaved draft. On start, finished card/glossary jobs are deleted so their notices (e.g. “x von n Karten übrig”) last only until restart as before.
+- **Duration before a summary starts.** `GET /api/summaries/parts/{file_id}` gives the part count; the dialog shows a rough Intel estimate (2–3 min per part, from the earlier i9 summary test; OpenStax textbook = 384 parts) and that card/glossary jobs wait meanwhile. To be replaced by the hardware measurement.
+- Summary errors are counted as `ort = zusammenfassung` instead of `chat`. The summary draft dialog reopens and asks if the browser closes it on its own (second Escape in Chromium).
+- Checks: backend **344 passed, 5 skipped**; frontend 3 tests, lint (no new warnings) and `tsc --noEmit` passed. `npm run build` not run (writes `dist/`). Hardware, Safari/pywebview and model-quality checks remain open.
+
+## Review and PR handoff
+
+- `REVIEW_PROMPT.md` gives another model a read-only review task covering all six improvements, the baseline commit, connected callers, tests, privacy constraints and known limitations.
+- `PR_DESCRIPTION_5_6.md` contains the PR body; `GIT_PR_5_6.md` lists exact staging, commit, push and PR commands for the user.
+- Pre-existing dependency/documentation/Windows-icon edits remain outside this task. The guide stages only the job/router hunks of the mixed `main.py` diff.
+- No commit, push or pull request was created by the agent.
 
 ## Delivery
 

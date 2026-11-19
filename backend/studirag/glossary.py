@@ -115,18 +115,19 @@ def generate(body: GenerateIn, request: Request, s: Store = Depends(store)):
     """Sammelt Begriffe im Hintergrund; sie landen direkt im Glossar (Dubletten werden übersprungen)."""
     file = jobs.indexed_file(s, body.file_id)
     module_id = s.module_of(file["folder_id"])
+    return jobs.start(request.app, "glossary", file, module_id, body.count)
+
+
+def generate_terms(app, job: dict) -> int:
+    module_id = job["module_id"]
 
     def save(conn: sqlite3.Connection, item: dict, source: dict) -> int:
         term, definition = str(item.get("begriff", "")).strip(), str(item.get("definition", "")).strip()
         if not term or not definition:
             return 0
-        with conn:
-            return conn.execute(
-                "INSERT OR IGNORE INTO glossary (module_id, term, definition, file_id, page) VALUES (?, ?, ?, ?, ?)",
-                (module_id, term, definition, file["id"], source["page"]),
-            ).rowcount
+        return conn.execute(
+            "INSERT OR IGNORE INTO glossary (module_id, term, definition, file_id, page) VALUES (?, ?, ?, ?, ?)",
+            (module_id, term, definition, job["file_id"], source["page"]),
+        ).rowcount
 
-    return jobs.start(
-        request.app, "glossary", file, module_id, body.count,
-        lambda job: jobs.over_file(request.app, job, TERMS_PER_BATCH, PROMPT, SCHEMA, "begriffe", save),
-    )  # fmt: skip
+    return jobs.over_file(app, job, TERMS_PER_BATCH, PROMPT, SCHEMA, "begriffe", save)

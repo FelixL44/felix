@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, folderPaths, send, track, type Card, type Job, type CardSource, type Tree } from './api'
+import { api, folderPaths, send, track, type Card, type CardSource, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { Rich } from './Markdown'
 import { Felix } from './Onboarding'
+import { CancelJob, JobFailures, useJobs } from './Jobs'
 import { confetti, play } from './reward'
 
 type Props = { tree: Tree; name: string; moduleId: number | null; openSource: (s: CardSource) => void; onRoundDone: () => void }
@@ -26,7 +27,7 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
     load().catch((e) => setError(e.message))
   }, [load])
 
-  const jobs = useJobs('cards', moduleId, load)
+  const { jobs, error: jobError } = useJobs('cards', moduleId, load)
   const moduleName = tree.folders.find((f) => f.id === moduleId)?.name
 
   async function generate() {
@@ -69,7 +70,6 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
     ['drafts', `Vorschläge (${drafts.length})`],
   ]
   const running = jobs.filter((j) => j.status === 'waiting' || j.status === 'running')
-  const failed = jobs.filter((j) => j.status === 'error')
   // Weniger als gewünscht: sagen, warum, statt sie suchen zu lassen (Pilot: „5 bestellt, nur eine kam“)
   const short = jobs.find((j) => j.status === 'done' && j.created < j.count)
 
@@ -102,19 +102,16 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
       {running.map((j) => (
         <p key={j.id} role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
           Félix erstellt Karten aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf die vorige Datei)' : ''}
+          <CancelJob job={j} />
         </p>
       ))}
       {short && (
         <p role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
-          Aus „{short.file}“ sind {short.created} von {short.count} Karten übrig geblieben. Doppelte oder unbrauchbare Vorschläge hat Félix
-          aussortiert; du findest die Karten unter „Vorschläge“.
+          Aus „{short.file}“ sind {short.created} von {short.count} Karten übrig geblieben. Doppelte oder unbrauchbare Vorschläge und
+          Fragen, die es aus dieser Datei schon gibt, hat Félix aussortiert; du findest die Karten unter „Vorschläge“.
         </p>
       )}
-      {failed.map((j) => (
-        <p key={j.id} role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
-          Karten aus „{j.file}“ konnten nicht erstellt werden: {j.error}
-        </p>
-      ))}
+      <JobFailures jobs={jobs} error={jobError} />
       {error && (
         <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-red-800">
           {error}
@@ -187,26 +184,6 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
       {dialog}
     </div>
   )
-}
-
-/** Hintergrundaufträge einer Art im Modul, alle 2 s abgefragt; onDone lädt neu, sobald einer fertig ist. */
-export function useJobs(kind: Job['kind'], moduleId: number | null, onDone: () => void) {
-  const [jobs, setJobs] = useState<Job[]>([])
-  const finished = useRef(new Set<string>())
-  useEffect(() => {
-    const poll = () =>
-      api<Job[]>(`/jobs?kind=${kind}`).then((all) => {
-        const mine = all.filter((j) => moduleId === null || j.module_id === moduleId)
-        setJobs(mine)
-        const newlyDone = mine.filter((j) => j.status === 'done' && !finished.current.has(j.id))
-        newlyDone.forEach((j) => finished.current.add(j.id))
-        if (newlyDone.length) onDone()
-      })
-    poll()
-    const timer = setInterval(poll, 2000)
-    return () => clearInterval(timer)
-  }, [kind, moduleId, onDone])
-  return jobs
 }
 
 /** Auswahl für „Aus Datei …“: eingelesene Dateien des Moduls samt Unterordnern, bei „Alle Module“ alle (Modul in Klammern). */

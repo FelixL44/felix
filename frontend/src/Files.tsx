@@ -1,7 +1,8 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
-import { byName, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Folder, type Kind, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Folder, type Kind, type Tree, type Upload } from './api'
 import { useDialog } from './Dialog'
 import { DRAG_TYPE, FolderTree, type Actions } from './FolderTree'
+import { Summaries } from './Summaries'
 
 export const button =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 hover:bg-gray-100 focus-within:outline-2 focus-within:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white'
@@ -26,6 +27,9 @@ type Props = {
   notify: (text: string) => void
   openNotes: (file: { id: number; name: string }, slides: FileItem | null, slideFiles: FileItem[]) => void
 }
+
+const duration = (minutes: number) =>
+  minutes < 90 ? `${minutes} Minuten` : `${(minutes / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Stunden`
 
 export function Files({ tree, module, run, upload, openFile, chatWithFile, notify, openNotes }: Props) {
   const [open, setOpen] = useState(new Set<number>())
@@ -88,6 +92,21 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     chat: chatWithFile,
     write: (file) => openNotes(file, null, slideFiles),
     retry: (file) => run(() => send('POST', `/files/${file.id}/retry`)),
+    async summarize(file) {
+      await run(async () => {
+        const { parts } = await api<{ parts: number }>(`/summaries/parts/${file.id}`)
+        // shortcut: 2–3 min je Teil aus dem Zusammenfassungs-Test auf dem i9 (CLAUDE.md, ~2 min je 7.000 Zeichen); nach dem Hardwaretest anpassen
+        const confirmed = await ask({
+          title: `Lernzusammenfassung aus „${file.name}“`,
+          message: `Félix verarbeitet die ganze Datei in ${parts} ${parts === 1 ? 'Teil' : 'Teilen'} im Hintergrund. `
+            + `Auf dem Intel-MacBook dauert ein Teil grob 2–3 Minuten, insgesamt also etwa ${duration(parts * 2)} bis ${duration(parts * 3)}; auf neueren Macs deutlich kürzer. `
+            + 'Karteikarten- und Glossar-Aufträge warten so lange. Du kannst jederzeit abbrechen und später fortsetzen. '
+            + 'Den Fortschritt und den Entwurf zum Prüfen findest du hier unter „Lernzusammenfassungen“.',
+          confirm: 'Erstellen',
+        })
+        if (confirmed !== null) await send('POST', '/summaries/generate', { file_id: file.id })
+      })
+    },
     async makeCards(file) {
       const count = await ask({
         title: `Karteikarten aus „${file.name}“`,
@@ -179,6 +198,7 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
         </button>
       </div>
 
+      <Summaries moduleId={module.id} openNote={(file) => openNotes(file, null, slideFiles)} />
       <section className="rounded-lg border border-gray-200 bg-white p-2">
         <FolderTree parentId={module.id} folders={folders} files={files} open={open} toggle={toggle} actions={actions} />
       </section>

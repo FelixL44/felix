@@ -99,7 +99,7 @@ class FakeModel:
 def wait_for(c, job_id):
     for _ in range(100):
         job = next(j for j in c.get("/api/jobs").json() if j["id"] == job_id)
-        if job["status"] in ("done", "error"):
+        if job["status"] in ("done", "error", "interrupted"):
             return job
         time.sleep(0.05)
     raise AssertionError("Kartenerzeugung hängt")

@@ -101,6 +101,34 @@ MIGRATIONS = [
         PRIMARY KEY (chat_id, file_id)
     );
     """,
+    """
+    CREATE TABLE jobs (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('cards', 'glossary', 'summary')),
+        file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+        file TEXT NOT NULL,
+        module_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        count INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        error TEXT,
+        created INTEGER NOT NULL DEFAULT 0,
+        received INTEGER NOT NULL DEFAULT 0,
+        started REAL NOT NULL,
+        attempt INTEGER NOT NULL DEFAULT 0,
+        next_batch INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        source_hash TEXT,
+        result TEXT,
+        note_id INTEGER REFERENCES files(id) ON DELETE SET NULL
+    );
+    CREATE UNIQUE INDEX jobs_active_file ON jobs(kind, file_id) WHERE status IN ('waiting', 'running');
+    CREATE TABLE job_parts (
+        job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        batch INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        PRIMARY KEY (job_id, batch)
+    );
+    """,
 ]
 
 
