@@ -1,5 +1,6 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
 import { formatSize, rawUrl, type FileItem, type FileStatus, type Folder, type Kind } from './api'
+import { Icon } from './Icon'
 
 export const DRAG_TYPE = 'application/x-studirag'
 
@@ -35,7 +36,9 @@ const startDrag = (kind: Kind, id: number) => (e: DragEvent) => {
 export function FolderTree(p: TreeProps) {
   const depth = p.depth ?? 0
   return (
-    <ul>
+    <ul className="relative">
+      {/* Gepunktete Führungslinie unter dem Pfeil des Elternordners */}
+      {depth > 0 && <span aria-hidden className="absolute top-0 bottom-1 border-l border-dotted border-gray-400" style={{ left: depth * 20 - 9 }} />}
       {(p.folders.get(p.parentId) ?? []).map((f) => (
         <FolderRow key={f.id} {...p} folder={f} depth={depth} />
       ))}
@@ -72,10 +75,10 @@ function FolderRow({ folder, depth, ...p }: TreeProps & { folder: Folder; depth:
           aria-expanded={isOpen}
           className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
         >
-          <span aria-hidden className="w-4 text-gray-400">
-            {isOpen ? '▾' : '▸'}
+          <span className="flex w-4 justify-center text-gray-500">
+            <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} scale={1} />
           </span>
-          <span aria-hidden>📁</span>
+          <Icon name={isOpen ? 'folderOpen' : 'folder'} />
           <span className="truncate">{folder.name}</span>
         </button>
         <RowActions>
@@ -91,11 +94,11 @@ function FolderRow({ folder, depth, ...p }: TreeProps & { folder: Folder; depth:
 }
 
 const BADGES: Record<FileStatus, { text: string; className: string } | null> = {
-  pending: { text: 'wartet', className: 'bg-gray-100 text-gray-600' },
-  processing: { text: 'wird gelesen …', className: 'bg-blue-50 text-blue-700' },
+  pending: { text: 'wartet', className: 'text-gray-600' },
+  processing: { text: 'wird gelesen …', className: 'bg-mint text-ink' },
   done: null,
-  error: { text: 'Fehler', className: 'bg-red-50 text-red-700' },
-  unsupported: { text: 'nicht durchsuchbar', className: 'bg-gray-100 text-gray-500' },
+  error: { text: 'Fehler', className: 'text-red-700' },
+  unsupported: { text: 'nicht durchsuchbar', className: 'text-gray-500' },
 }
 
 function FileRow({ file, depth, actions }: { file: FileItem; depth: number; actions: Actions }) {
@@ -111,13 +114,13 @@ function FileRow({ file, depth, actions }: { file: FileItem; depth: number; acti
         style={{ paddingLeft: depth * 20 + 24 }}
       >
         <button onClick={() => actions.openFile(file)} className="flex min-w-0 flex-1 items-start gap-2 py-1.5 text-left">
-          <span aria-hidden>📄</span>
+          <Icon name="file" className="mt-[3px] text-gray-600" />
           <span className="min-w-0">
             <span className="block truncate">{file.name}</span>
             {file.error && <span className="block text-sm text-red-700">{file.error}</span>}
           </span>
-          {badge && <span className={`shrink-0 rounded px-2 py-0.5 text-xs ${badge.className}`}>{badge.text}</span>}
-          <span className="ml-auto shrink-0 pl-3 text-sm text-gray-500">{formatSize(file.size)}</span>
+          {badge && <span className={`tag mt-[3px] shrink-0 ${badge.className}`}>{badge.text}</span>}
+          <span className="ml-auto shrink-0 pl-3 font-mono text-xs text-gray-500">{formatSize(file.size)}</span>
         </button>
         <RowActions>
           {file.status === 'error' && <RowButton onClick={() => actions.retry(file)}>Erneut versuchen</RowButton>}

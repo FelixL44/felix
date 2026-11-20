@@ -142,7 +142,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
         </Field>
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
-          <button onClick={save} className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">
+          <button onClick={save} className="rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">
             Speichern
           </button>
           <button onClick={check} className={button}>

@@ -179,7 +179,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                       onClick={() => pick(i)}
                       className={`flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors focus:outline-2 focus:outline-blue-500 ${OPTION[state]}`}
                     >
-                      <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current text-sm font-semibold">
+                      <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-sm border border-current font-mono text-xs">
                         {state === 'right' ? '✓' : state === 'wrong' ? '✕' : 'ABCD'[i]}
                       </span>
                       <span><Rich text={option} /></span>
@@ -230,7 +230,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                 <button
                   type="submit"
                   disabled={grading || !answer.trim()}
-                  className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   Antwort prüfen
                 </button>
@@ -265,7 +265,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                 <button className={button} onClick={() => setSaveCard(true)}>
                   Als Karteikarte speichern
                 </button>
-                <button autoFocus className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700" onClick={showNext}>
+                <button autoFocus className="rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700" onClick={showNext}>
                   Nächste Frage
                 </button>
               </div>

@@ -57,6 +57,19 @@
   text-transform: uppercase;
 }
 
+/* Schlagwort mit gepunktetem Rahmen (Belege [n], Dateistatus, Gründe) */
+@utility tag {
+  display: inline-block;
+  border: 1px dotted currentColor;
+  border-radius: 3px;
+  padding: 2px 5px 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 /* Radio, Checkbox, Schieberegler in Félix-Violett statt System-Blau */
 :root {
   accent-color: var(--color-blue-600);

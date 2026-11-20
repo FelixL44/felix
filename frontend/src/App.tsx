@@ -15,13 +15,14 @@ import { setSound } from './reward'
 import { Search } from './Search'
 import { SettingsPage } from './Settings'
 import { Viewer } from './Viewer'
+import { Icon } from './Icon'
 
 export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox' | 'notebooks'
 const VIEWS: [View, string, string][] = [
   ['files', 'Dateien', 'Dateien'],
   ['chat', 'Chat', 'Chat'],
   ['learn', 'Lernen', 'Karteikarten, Abfrage und Glossar'],
-  ['settings', '⚙︎', 'Einstellungen'],
+  ['settings', 'Einstellungen', 'Einstellungen'],
 ]
 export type LearnTab = 'cards' | 'quiz' | 'glossary'
 // Bereichsnamen der Nutzungsdaten (telemetry.AREA)
@@ -242,9 +243,9 @@ export default function App() {
               aria-current={v === view}
               aria-label={title}
               title={title}
-              className={`rounded-sm px-2 py-1.5 ${v === 'settings' ? 'text-base leading-none' : 'smallcaps flex-1'} ${v === view ? 'bg-gray-900 text-white' : 'bg-gray-900/5 hover:bg-mint hover:text-ink'}`}
+              className={`rounded-sm px-2 py-1.5 ${v === 'settings' ? 'flex items-center' : 'smallcaps flex-1'} ${v === view ? 'bg-gray-900 text-white' : 'bg-gray-900/5 hover:bg-mint hover:text-ink'}`}
             >
-              {label}
+              {v === 'settings' ? <Icon name="settings" scale={1} /> : label}
             </button>
           ))}
         </nav>
@@ -279,11 +280,11 @@ export default function App() {
             aria-current={view === 'inbox'}
             className={row(view === 'inbox')}
           >
-            <span aria-hidden>📥</span> Eingang
+            <Icon name="inbox" /> Eingang
             {inboxCount > 0 && <span className="ml-auto rounded-sm bg-blue-600 px-1.5 py-0.5 font-mono text-[11px] leading-none text-white">{inboxCount}</span>}
           </button>
           <button onClick={() => setView('notebooks')} aria-current={view === 'notebooks'} className={row(view === 'notebooks')}>
-            <span aria-hidden>📓</span> Notebooks
+            <Icon name="notebook" /> Notebooks
           </button>
         </div>
         <div data-tour="modules" className="flex min-h-0 flex-1 flex-col">
@@ -319,8 +320,8 @@ export default function App() {
 
       <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' || view === 'notebooks' ? 'overflow-hidden' : 'overflow-auto'}`}>
         {settings?.remote_warning && (
-          <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
-            ⚠️ {settings.remote_warning}
+          <div role="alert" className="mb-4 flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+            <Icon name="warning" className="mt-0.5" /> {settings.remote_warning}
           </div>
         )}
         {status?.problem && (
