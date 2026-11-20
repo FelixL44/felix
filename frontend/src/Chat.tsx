@@ -19,9 +19,10 @@ type Props = {
   canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
   notebook?: Notebook
   model?: string // Anzeigename des Modells, das antwortet („Jura-Modell“)
+  fach?: string // Fachpaket des Moduls („Jura“): sucht zusätzlich mit Beispielfragen
 }
 
-export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, onBusy, canRate, notebook, model }: Props) {
+export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, onBusy, canRate, notebook, model, fach }: Props) {
   const notebookId = notebook?.id ?? null
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
@@ -209,6 +210,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
       <section className="flex min-w-0 flex-1 flex-col rounded-lg border border-gray-200 bg-white">
         <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 px-5 py-3">
           <h2 className="mr-auto text-lg font-semibold">{current?.title ?? 'Neuer Chat'}</h2>
+          {fach && <span className="tag text-gray-700" title="Sucht zusätzlich mit dem Fachpaket (Gesetze und Beispielfragen)">Fach: {fach}</span>}
           {model && <span className="tag text-blue-700">{model}</span>}
           {notebookId !== null && <>
             <select aria-label="Notebook-Chat auswählen" disabled={busy} value={chatId ?? ''}

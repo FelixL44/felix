@@ -10,3 +10,5 @@ testdata/.jura/
 testdata/questions_jura.json
 release/
 testdata/**/OpenStax_*.pdf
+# Fachpakete: aus GerLayQA abgeleitet (nur nichtkommerziell), baut training/fachpaket_jura.py
+backend/studirag/fach/

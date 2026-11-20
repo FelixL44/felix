@@ -46,8 +46,8 @@ def score(answer: str, sources: list[dict], file: str | None, pages: list[int] |
     }
 
 
-def ask(client: TestClient, question: str) -> dict:
-    chat = client.post("/api/chats", json={"folder_id": None}).json()
+def ask(client: TestClient, question: str, folder_id: int | None = None) -> dict:
+    chat = client.post("/api/chats", json={"folder_id": folder_id}).json()
     sources, text, first, restart, error = [], "", None, False, None
     began = time.monotonic()
     with client.stream("POST", f"/api/chats/{chat['id']}/messages", json={"content": question}) as r:
@@ -99,6 +99,8 @@ def main() -> None:
     parser.add_argument("--fragen", type=Path, default=TESTDATA / "questions.json", help="Fragen mit Antwort (file/pages)")
     parser.add_argument("--ohne", type=Path, default=TESTDATA / "questions_none.json", help="Fragen ohne Antwort")
     parser.add_argument("--limit", type=int, help="nur die ersten n Fragen jeder Liste (schneller Probelauf)")
+    parser.add_argument("--modul", help="Chats in diesem Modul (wie bei ihr), statt über alle Module")
+    parser.add_argument("--fach", help="Fachpaket für das Modul, z. B. jura (ohne: Modul ohne Fach)")
     parser.add_argument("-v", "--verbose", action="store_true", help="jede Antwort zeigen")
     args = parser.parse_args()
 
@@ -110,6 +112,11 @@ def main() -> None:
         if not client.get("/api/tree").json()["files"]:
             index_testdata(client)
         client.put("/api/settings", json={"chat_model": args.modell, "fast_mode": False}).raise_for_status()
+        module = None
+        if args.modul:
+            module = next(f["id"] for f in client.get("/api/tree").json()["folders"] if f["parent_id"] is None and f["name"] == args.modul)
+            client.patch(f"/api/folders/{module}", json={"fach": args.fach, "chat_model": args.modell}).raise_for_status()
+            client.app.state.indexer.drain()  # falls das Fachpaket neue Gesetzestexte ins Modul gelegt hat
         if problem := client.get("/api/status").json()["problem"]:
             raise SystemExit(problem)
         print(f"Modell {args.modell}: lade vor …")
@@ -117,7 +124,7 @@ def main() -> None:
 
         rows = []
         for i, q in enumerate(questions, 1):
-            result = ask(client, q["question"])
+            result = ask(client, q["question"], module)
             rows.append({**q, **result, **score(result["antwort"], result["quellen"], q["file"], q["pages"], q.get("paragraphs"))})
             r = rows[-1]
             ok = r["nichts_gefunden"] if q["file"] is None else r["richtig_belegt"]
@@ -125,7 +132,8 @@ def main() -> None:
             if args.verbose:
                 print(f"        {r['antwort'][:400]}")
 
-    out = WORK / f"answers-{re.sub(r'[^A-Za-z0-9._-]', '_', args.modell)}-{args.fragen.stem}.json"
+    variant = "-".join(x for x in (args.modell, args.fragen.stem, args.modul, args.fach) if x)
+    out = WORK / f"answers-{re.sub(r'[^A-Za-z0-9._-]', '_', variant)}.json"
     out.write_text(json.dumps(rows, ensure_ascii=False, indent=1))
     print(f"\n{summary(rows)}\n\nEinzelergebnisse: {out}")
 

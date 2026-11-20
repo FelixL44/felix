@@ -124,8 +124,12 @@ export default function App() {
   }, [view, moduleId])
 
   const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox).sort(byName)
-  // Antwortendes Modell: eigenes des Moduls, sonst das Standard-Chatmodell (wie chat._chat_model)
-  const modelOf = (id: number | null) => settings ? modelLabel(settings, modules.find((m) => m.id === id)?.chat_model ?? settings.chat_model) : undefined
+  const fachOf = (id: number | null) => { const f = modules.find((m) => m.id === id)?.fach; return f ? settings?.faecher[f] ?? undefined : undefined }
+  // wie chat._chat_model: eigenes Modell des Moduls, sonst installiertes Fachmodell, sonst Standard
+  const modelOf = (id: number | null) => {
+    const m = modules.find((x) => x.id === id)
+    return settings ? modelLabel(settings, m?.chat_model ?? (m?.fach && settings.fach_modelle[m.fach]) ?? settings.chat_model) : undefined
+  }
   const inboxCount = tree.files.filter((f) => f.folder_id === tree.inbox).length
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
 
@@ -395,6 +399,7 @@ export default function App() {
               onBusy={setAnswering}
               canRate={settings?.telemetry === true}
               model={modelOf(moduleId)}
+              fach={fachOf(moduleId)}
             />
           )}
           {view === 'learn' && (

@@ -151,6 +151,9 @@ MIGRATIONS = [
     CREATE INDEX chats_notebook ON chats(notebook_id);
     ALTER TABLE files ADD COLUMN source_url TEXT;
     """,
+    """
+    ALTER TABLE folders ADD COLUMN fach TEXT;  -- nur Module: Fachpaket (fach.FAECHER, z. B. jura)
+    """,
 ]
 
 

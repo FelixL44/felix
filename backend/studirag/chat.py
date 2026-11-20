@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import jobs, notebooks
+from . import fach, jobs, notebooks
 from .api import store
 from .db import connect
 from .providers import FOREIGN_SCRIPT, ProviderError, get_provider, warm_up
@@ -211,9 +211,10 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     # Umformulierungs-Aufruf ans Modell wäre genauer, kostet auf dem Intel-Mac aber viele Sekunden
     query = f"{previous}\n{body.content}" if previous else body.content
     count = FAST_SOURCES if settings["fast_mode"] else SOURCES
+    module = s.folder(chat["module_id"]) if chat["module_id"] else None
     hits = search(
         s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count,
-        file_ids=chat["file_ids"],
+        file_ids=chat["file_ids"], fach=module and module["fach"], embed_model=settings["embed_model"],
     )
     sources = [
         {
@@ -241,9 +242,11 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
 
 
 def _chat_model(s: Store, settings: dict, module_id: int | None) -> str:
-    """Eigenes Modell des Moduls, sonst das Standard-Chatmodell."""
+    """Eigenes Modell des Moduls, sonst das Fachmodell (falls installiert), sonst das Standard-Chatmodell."""
     module = s.folder(module_id) if module_id else None
-    return (module["chat_model"] if module else None) or settings["chat_model"]
+    if module is None:
+        return settings["chat_model"]
+    return module["chat_model"] or fach.model(module["fach"], settings) or settings["chat_model"]
 
 
 class WarmupIn(BaseModel):

@@ -8,6 +8,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
+from . import fach
 from .api import store
 from .providers import Ollama, ProviderError, get_provider, local_url, short
 from .storage import Conflict, Store, UserError
@@ -114,6 +115,8 @@ def public(s: dict, request: Request) -> dict:
     out["remote_warning"] = remote_warning(s)
     out["data_dir"] = str(request.app.state.modules_dir.parent)
     out["model_labels"] = MODEL_LABELS
+    out["faecher"] = fach.available()
+    out["fach_modelle"] = {f: fach.model(f, s) for f in out["faecher"]}  # installiertes Fachmodell oder None
     return out
 
 

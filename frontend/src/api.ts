@@ -1,6 +1,6 @@
 import type { Sound } from './reward'
 
-export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null }
+export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null; fach: string | null }
 export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
 export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null }
 export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] } // inbox: Ordner „Eingang“, kein Modul
@@ -26,6 +26,8 @@ export type Settings = {
   remote_warning: string | null
   data_dir: string
   model_labels: Record<string, string> // Ollama-Name → Anzeigename („Jura-Modell“)
+  faecher: Record<string, string> // installierte Fachpakete: {jura: 'Jura'}
+  fach_modelle: Record<string, string | null> // installiertes Fachmodell je Fach (sonst null → Standard)
 }
 export type TrackedEvent = { ts: number; name: string; props: Record<string, unknown>; sent: boolean }
 export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string }
