@@ -142,7 +142,7 @@ export function Notebooks({ tree, module, name, reloadTree, openFile, openSource
   return <div className="flex h-full min-h-0 flex-col gap-4">
     <header className="flex flex-wrap items-start gap-3">
       <div className="min-w-0 flex-1 basis-full xl:basis-0">
-        <h2 className="break-words text-2xl font-semibold">{bookId === null ? `Notebooks · ${module.name}` : book?.name ?? 'Notebook wird geladen …'}</h2>
+        <h2 className="break-words text-3xl font-light tracking-[-0.04em]">{bookId === null ? `Notebooks · ${module.name}` : book?.name ?? 'Notebook wird geladen …'}</h2>
         <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{book?.description || 'Quellen, eigene Notizen und Chat zu einem Thema – alles an einem Ort.'}</p>
       </div>
       {bookId === null ? <button className={button} disabled={busy} onClick={() => setEditing('new')}>+ Neues Notebook</button> : <>

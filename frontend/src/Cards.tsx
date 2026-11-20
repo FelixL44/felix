@@ -76,7 +76,7 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">Karteikarten{moduleName ? ` – ${moduleName}` : ''}</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">Karteikarten{moduleName ? ` – ${moduleName}` : ''}</h2>
         <button className={button} disabled={moduleId === null} title={moduleId === null ? 'Erst links ein Modul wählen' : undefined} onClick={() => setEditing('new')}>
           Neue Karte
         </button>

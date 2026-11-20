@@ -68,7 +68,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 
   return (
     <div className="mx-auto max-w-2xl space-y-8 pb-12">
-      <h2 className="text-2xl font-semibold">Einstellungen</h2>
+      <h2 className="text-3xl font-light tracking-[-0.04em]">Einstellungen</h2>
 
       <Section title="Sprachmodell">
         <p className="text-gray-600">Bitte im Modell-Server ein lokal ausgeführtes Modell wählen, kein Cloud-Modell.</p>

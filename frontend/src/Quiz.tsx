@@ -123,7 +123,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-baseline gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">Frag mich ab</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">Frag mich ab</h2>
         {answered > 0 && (
           <p className="text-sm text-gray-600">
             {stats.richtig} richtig{stats.teilweise ? ` · ${stats.teilweise} teilweise` : ''} · {stats.falsch} falsch
@@ -135,13 +135,13 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
           Félix stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
           Antwort stimmt.
         </p>
-        <div role="group" aria-label="Art der Fragen" className="flex gap-1 rounded-lg bg-gray-200 p-1 text-sm">
+        <div role="group" aria-label="Art der Fragen" className="flex gap-0.5">
           {MODES.map(([on, label]) => (
             <button
               key={label}
               onClick={() => setChoice(on)}
               aria-pressed={on === choice}
-              className={`rounded-md px-3 py-1 ${on === choice ? 'bg-white font-medium shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              className={`smallcaps rounded-sm px-3 py-1.5 ${on === choice ? 'bg-gray-900 text-white' : 'bg-gray-900/5 hover:bg-mint hover:text-ink'}`}
             >
               {label}
             </button>
