@@ -9,7 +9,7 @@ import random
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from . import jobs
+from . import fach, jobs
 from .api import store
 from .providers import FOREIGN_SCRIPT, get_provider
 from .search import label
@@ -26,14 +26,14 @@ QUESTION_SCHEMA = {
     "properties": {"frage": {"type": "string"}, "antwort": {"type": "string"}},
     "required": ["frage", "antwort"],
 }
-QUESTION_PROMPT = """Du fragst eine Psychologie-Studentin zu einem Abschnitt ihrer Unterlagen ab.
+QUESTION_PROMPT = """Du fragst eine {studentin} zu einem Abschnitt ihrer Unterlagen ab.
 
 Regeln:
 - Stelle genau eine kurze, offene Prüfungsfrage auf Deutsch zu einem wichtigen Begriff, Befund oder Zusammenhang.
 - Frage nach genau einer Sache. Die Frage muss ohne den Text verständlich sein wie in einer Klausur:
   nicht „in diesem Abschnitt“, „im Text“ oder „laut Autor“.
 - „antwort“: die erwartete Antwort in ein bis zwei Sätzen, nur aus dem Abschnitt.
-- Verwende die üblichen deutschen Fachbegriffe der Psychologie.
+- Verwende die üblichen deutschen Fachbegriffe des Fachs.
 - Enthält der Abschnitt nichts Lernbares (z. B. Literaturverzeichnis, Inhaltsverzeichnis, Formalien), lass „frage“ leer."""
 # Multiple Choice: bewertet wird ohne zweiten Modellaufruf, auf älteren Laptops spart das eine Minute je Frage.
 # „kernaussage“ steht vorn, weil das Modell in dieser Reihenfolge schreibt: erst das Wesentliche finden, dann danach
@@ -48,7 +48,7 @@ CHOICE_SCHEMA = {
     },
     "required": ["kernaussage", "frage", "richtig", "falsch"],
 }
-CHOICE_PROMPT = """Du fragst eine Psychologie-Studentin mit einer Multiple-Choice-Frage zu einem Abschnitt ihrer Unterlagen ab.
+CHOICE_PROMPT = """Du fragst eine {studentin} mit einer Multiple-Choice-Frage zu einem Abschnitt ihrer Unterlagen ab.
 
 So gehst du vor:
 1. „kernaussage“: zuerst die wichtigste Aussage des Abschnitts in einem Satz, also das, was man für die Klausur lernt:
@@ -62,8 +62,8 @@ So gehst du vor:
    vertauschte Befunde, andere Zahlen), laut Abschnitt aber eindeutig falsch sind, auch bei genauem Lesen.
    Keine Grenzfälle, keine Begründungen.
 
-Immer: alles auf Deutsch, auch wenn der Abschnitt englisch ist, mit den üblichen deutschen Fachbegriffen der
-Psychologie (z. B. „attachment“ = „Bindung“, „dismissing“ = „distanziert“, „sensorimotor“ = „sensomotorisch“).
+Immer: alles auf Deutsch, auch wenn der Abschnitt englisch ist, mit den üblichen deutschen Fachbegriffen des Fachs
+(in der Psychologie z. B. „attachment“ = „Bindung“, „dismissing“ = „distanziert“, „sensorimotor“ = „sensomotorisch“).
 Enthält der Abschnitt nichts Lernbares (Literaturverzeichnis, Inhaltsverzeichnis, nur Methodendetails, Formalien),
 lass „frage“ leer."""
 GRADE_SCHEMA = {
@@ -71,7 +71,7 @@ GRADE_SCHEMA = {
     "properties": {"bewertung": {"type": "string", "enum": list(VERDICTS)}, "rueckmeldung": {"type": "string"}},
     "required": ["bewertung", "rueckmeldung"],
 }
-GRADE_PROMPT = """Du bewertest die Antwort einer Psychologie-Studentin auf eine Prüfungsfrage.
+GRADE_PROMPT = """Du bewertest die Antwort einer Studentin auf eine Prüfungsfrage.
 
 Regeln:
 - Vergleiche den Inhalt mit der erwarteten Antwort; andere Worte oder Englisch sind in Ordnung.
@@ -110,7 +110,8 @@ def question(body: QuestionIn, request: Request, s: Store = Depends(store)):
             continue
         chunk = random.choice(chunks)
         prompt, schema = (CHOICE_PROMPT, CHOICE_SCHEMA) if body.choice else (QUESTION_PROMPT, QUESTION_SCHEMA)
-        messages = [{"role": "system", "content": prompt}, {"role": "user", "content": jobs.sections(file["name"], [chunk])}]
+        who = fach.studentin(s, s.file(file["id"])[0]["folder_id"])
+        messages = [{"role": "system", "content": prompt.format(studentin=who)}, {"role": "user", "content": jobs.sections(file["name"], [chunk])}]
         reply = provider.complete_json(model, messages, schema)
         asked, expected = str(reply.get("frage", "")).strip(), str(reply.get("richtig" if body.choice else "antwort", "")).strip()
         options = _options(expected, reply.get("falsch")) if body.choice else None

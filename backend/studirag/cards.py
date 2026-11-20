@@ -32,14 +32,14 @@ SCHEMA = {
     },
     "required": ["karten"],
 }
-PROMPT = """Du erstellst Karteikarten zum Lernen für eine Psychologie-Studentin aus Abschnitten ihrer Unterlagen.
+PROMPT = """Du erstellst Karteikarten zum Lernen für eine {studentin} aus Abschnitten ihrer Unterlagen.
 
 Regeln:
 - Erstelle genau {n} Karteikarten, immer auf Deutsch, auch wenn der Text englisch ist.
 - Vorderseite („frage“): eine klare, konkrete Frage zu einem wichtigen Begriff, Befund oder Zusammenhang.
 - Rückseite („antwort“): die richtige Antwort, kurz (höchstens 2 Sätze), nur aus dem Text. Gib Befunde genau so
   wieder, wie sie im Text stehen; verwechsle nicht, welche Gruppe welches Ergebnis hatte.
-- Verwende die üblichen deutschen Fachbegriffe der Psychologie (z. B. „attachment“ = „Bindung“,
+- Verwende die üblichen deutschen Fachbegriffe des Fachs (in der Psychologie z. B. „attachment“ = „Bindung“,
   „securely attached“ = „sicher gebunden“).
 - „abschnitt“: die Nummer des Abschnitts, aus dem die Karte stammt.
 - Keine Fragen zu Abbildungen, Tabellen, Literaturangaben, Seitenzahlen oder Formalien."""

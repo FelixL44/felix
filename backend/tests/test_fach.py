@@ -108,3 +108,19 @@ def test_system_prompt_names_the_subject_of_the_module():
     plain = build_messages("Frage?", [{"n": 1, "label": "x", "text": "y"}], [])[0]["content"]
     assert jura.startswith("Du bist ein Lernassistent für eine Jura-Studentin.") and NOTHING_FOUND in jura
     assert plain.startswith("Du bist ein Lernassistent für eine Studentin.") and "Psychologie" not in plain
+
+
+def test_learning_prompts_name_the_subject(client, package):
+    from studirag import cards, glossary, quiz, summaries
+
+    client.post("/api/folders", json={"name": "Zivilrecht"})
+    client.post("/api/folders", json={"name": "Statistik"})
+    module = folder(client, "Zivilrecht")
+    client.patch(f"/api/folders/{module}", json={"fach": "jura"})
+    store = Store(connect(client.app.state.db_path), client.app.state.modules_dir)
+    assert fach.studentin(store, module) == "Jura-Studentin"
+    assert fach.studentin(store, folder(client, "Gesetze")) == "Jura-Studentin"  # Unterordner: Fach des Moduls
+    assert fach.studentin(store, folder(client, "Statistik")) == fach.studentin(store, None) == "Studentin"
+    for prompt in (cards.PROMPT, glossary.PROMPT, quiz.QUESTION_PROMPT, quiz.CHOICE_PROMPT, summaries.PROMPT):
+        text = prompt.format(n=3, studentin="Jura-Studentin")  # kein vergessener Platzhalter
+        assert "Jura-Studentin" in text and "Psychologie-Studentin" not in text

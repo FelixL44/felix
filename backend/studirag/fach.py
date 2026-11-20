@@ -57,6 +57,12 @@ def votes(fach: str | None, vector: list[float], embed_model: str) -> list[str]:
     return sorted(score, key=score.get, reverse=True)
 
 
+def studentin(store, folder_id: int | None) -> str:
+    """„Jura-Studentin“ in einem Modul mit Fach, sonst neutral „Studentin“ (für die Prompts ans Modell)."""
+    name = FAECHER.get(store.folder(store.module_of(folder_id))["fach"] or "", {}).get("name") if folder_id else None
+    return f"{name}-Studentin" if name else "Studentin"
+
+
 def law_files(fach: str) -> list[Path]:
     p = paket(fach)
     return sorted((p["folder"] / "gesetze").glob("*.md")) if p else []

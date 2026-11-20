@@ -27,13 +27,13 @@ SCHEMA = {
     },
     "required": ["begriffe"],
 }
-PROMPT = """Du sammelst Fachbegriffe für das Glossar einer Psychologie-Studentin aus Abschnitten ihrer Unterlagen.
+PROMPT = """Du sammelst Fachbegriffe für das Glossar einer {studentin} aus Abschnitten ihrer Unterlagen.
 
 Regeln:
 - Höchstens {n} Begriffe, nur echte Fachbegriffe, Theorien, Effekte oder Methoden; keine Personen, keine Allerweltswörter.
 - „begriff“: immer der übliche deutsche Fachbegriff. Ist der Text englisch, steht der englische Begriff in Klammern
   dahinter, z. B. „Bindungsrepräsentation (attachment representation)“, „Ereigniskorrelierte Potenziale (event-related potentials)“.
-- Verwende die üblichen deutschen Fachbegriffe der Psychologie (z. B. „attachment“ = „Bindung“,
+- Verwende die üblichen deutschen Fachbegriffe des Fachs (in der Psychologie z. B. „attachment“ = „Bindung“,
   „caregiver“ = „Bezugsperson“, „facial expression“ = „Gesichtsausdruck“).
 - „definition“: ein bis zwei Sätze auf Deutsch, nur mit dem, was im Text steht; nichts dazuerfinden.
 - Keine Begriffe aus Literaturverzeichnis, Danksagung oder Titeln zitierter Arbeiten.
