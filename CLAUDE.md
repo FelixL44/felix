@@ -20,6 +20,8 @@ uv run uvicorn --factory studirag.main:create_app --reload --port 8765   # Entwi
 STUDIRAG_DATA=/tmp/studirag-test uv run studirag         # anderes Datenverzeichnis (Standard ~/StudiRAG)
 STUDIRAG_PORT=8766 uv run studirag                       # anderer Port (wenn 8765 belegt ist)
 uv run python ../testdata/make_testdata.py               # Testdaten neu erzeugen
+python3 ../testdata/make_jura.py                         # Jura-Testdaten (BGB-Abschnitte + GerLayQA-Fragen, lädt aus dem Netz)
+uv run python scripts/eval_answers.py --modell qwen2.5:7b [--fragen ../testdata/questions_jura.json]   # Antwortqualität
 uv run python scripts/eval_search.py [--fresh] [-v]      # Suchqualität: Anteil Fragen mit richtiger Stelle in den Top 5 (braucht Ollama)
 uv run python scripts/ask.py --modell qwen2.5:7b         # Chat im Terminal gegen die laufende App
 uv run python scripts/tempotest.py --modelle a,b [--nur-cpu] [--threads N]   # Tempo: Einlesen, Embeddings, Antwortzeit
@@ -266,6 +268,7 @@ Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Fé
 - **Wahl pro Modul** über das vorhandene `folders.chat_model` (Einstellungen → „Eigenes Modell pro Modul“); der Chat-Kopf zeigt das antwortende Modell als Schlagwort. Karten/Glossar/Abfrage nutzen weiter das globale `cards_model`.
 - **Fehlt ein Fachmodell**, raten Hinweise nicht zu `ollama pull` (gibt es nur lokal): `settings._missing`, `providers.not_installed` (Text enthält weiter „nicht installiert“, daran hängt `telemetry.error_code`).
 - **Antwortqualität messen**: `scripts/eval_answers.py --modell <name>` (Index von eval_search, testdata/.eval/): beantwortet, mit Beleg, richtige Stelle belegt, „nichts gefunden“ bei `testdata/questions_none.json`, Deutsch, Chinesisch, Tempo. Streng: zitiert das Modell eine gleichwertige Stelle (z. B. im OpenStax-Lehrbuch), zählt das als falsch; für den Vergleich Basis ↔ Fine-Tune egal, gleicher Index. Ein Fine-Tune muss Belege [n], Deutsch und „nichts gefunden“ behalten, deshalb Trainingsdaten im Prompt-Format von `chat.build_messages`.
+- **Jura-Testdaten** (`testdata/make_jura.py`): Kaufrecht (§§ 433–480) und Mietrecht (§§ 535–580a) aus der BGB-XML von gesetze-im-internet.de als Markdown in `testdata/Jura/Gesetze/` (eine Überschrift je Paragraph, also Quelle = Paragraph); 30 Fragen (je 15) aus dem eval-Teil von GerLayQA (GitHub der Autoren, fester Commit), feste Auswahl per Hash, mit erwarteten Paragraphen; `eval_answers` prüft dann den Paragraphen im Quellen-Label. GerLayQA-Daten nur nichtkommerziell: `questions_jura.json` und Downloads (`testdata/.jura/`) sind nicht eingecheckt. Training nur mit `bgb_train.json`, nie mit eval. Nach neuen Testdaten den Messindex einmal mit `eval_search.py --fresh` neu bauen.
 - **Training lokal** auf dem M5 mit Unsloth Studio (offizieller Mac-Support über MLX; das Python-Paket Unsloth Core kann Apple Silicon laut Doku noch nicht), Export GGUF Q4_K_M.
 
 ## Konventionen

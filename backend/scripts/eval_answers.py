@@ -1,12 +1,14 @@
 """Misst die Antworten eines Chat-Modells auf den Testdaten: Belege, richtige Quelle, Deutsch, „nichts gefunden“, Tempo.
 
 Aufruf (aus backend/):  uv run python scripts/eval_answers.py [--modell qwen2.5:7b] [--limit 10]
+Jura (Testdaten vorher mit testdata/make_jura.py erzeugen, Index einmal mit eval_search.py --fresh neu aufbauen):
+    uv run python scripts/eval_answers.py --modell felix-jura:7b --fragen ../testdata/questions_jura.json
 Braucht Ollama mit bge-m3 und dem Chat-Modell. Nutzt den Index von eval_search.py (testdata/.eval/, wird beim ersten
 Lauf angelegt) und ändert nur dessen Einstellungen, nie ~/StudiRAG. Jede Frage bekommt einen neuen Chat (keine Rückfragen).
 
 Gedacht für den Vergleich Basismodell ↔ Fachmodell (Fine-Tune): erst mit qwen2.5:7b messen, dann mit felix-jura:7b.
 Ein Fine-Tune darf die Regeln von Félix nicht verlernen (Belege [n], Deutsch, „nichts gefunden“ statt raten).
-Ergebnis je Frage: testdata/.eval/answers-<modell>.json
+Ergebnis je Frage: testdata/.eval/answers-<modell>-<fragenliste>.json
 """
 
 import argparse
@@ -27,11 +29,13 @@ GERMAN = {"der", "die", "das", "und", "ist", "nicht", "mit", "ein", "eine", "zu"
 ENGLISH = {"the", "and", "is", "of", "to", "that", "with", "are", "this", "be", "it", "was"}
 
 
-def score(answer: str, sources: list[dict], file: str | None, pages: list[int] | None) -> dict:
-    """Bewertet eine Antwort. file=None heißt: steht nicht in den Unterlagen, richtig ist dann „nichts gefunden“."""
+def score(answer: str, sources: list[dict], file: str | None, pages: list[int] | None, paragraphs: list[str] | None = None) -> dict:
+    """Bewertet eine Antwort. file=None heißt: steht nicht in den Unterlagen, richtig ist dann „nichts gefunden“.
+    paragraphs (Jura): die Quelle muss einer dieser Paragraphen sein; ihr Label nennt die Überschrift „§ 573b …“."""
     cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer)})
     words = re.findall(r"[a-zäöüß]+", answer.lower())
-    expected = lambda s: s["file"] == file and (not pages or s["page"] in pages)  # noqa: E731
+    paragraph = lambda s: not paragraphs or any(f"„{p} " in s.get("label", "") for p in paragraphs)  # noqa: E731
+    expected = lambda s: s["file"] == file and (not pages or s["page"] in pages) and paragraph(s)  # noqa: E731
     return {
         "nichts_gefunden": answer.startswith(NOTHING_FOUND),
         "belege": cited,
@@ -60,7 +64,7 @@ def ask(client: TestClient, question: str) -> dict:
                 error = event["detail"]
     end = time.monotonic()
     return {
-        "antwort": text.strip(), "quellen": [{k: s[k] for k in ("n", "file", "page")} for s in sources],
+        "antwort": text.strip(), "quellen": [{k: s[k] for k in ("n", "file", "page", "label")} for s in sources],
         "ms_erstes_wort": round((first - began) * 1000) if first else None, "ms_gesamt": round((end - began) * 1000),
         "neustart": restart, "fehler": error,
     }  # fmt: skip
@@ -114,14 +118,14 @@ def main() -> None:
         rows = []
         for i, q in enumerate(questions, 1):
             result = ask(client, q["question"])
-            rows.append({**q, **result, **score(result["antwort"], result["quellen"], q["file"], q["pages"])})
+            rows.append({**q, **result, **score(result["antwort"], result["quellen"], q["file"], q["pages"], q.get("paragraphs"))})
             r = rows[-1]
             ok = r["nichts_gefunden"] if q["file"] is None else r["richtig_belegt"]
             print(f"{i:>3}/{len(questions)} {'✓' if ok else '✗'} {r['ms_gesamt'] / 1000:5.1f} s  {q['question']}")
             if args.verbose:
                 print(f"        {r['antwort'][:400]}")
 
-    out = WORK / f"answers-{re.sub(r'[^A-Za-z0-9._-]', '_', args.modell)}.json"
+    out = WORK / f"answers-{re.sub(r'[^A-Za-z0-9._-]', '_', args.modell)}-{args.fragen.stem}.json"
     out.write_text(json.dumps(rows, ensure_ascii=False, indent=1))
     print(f"\n{summary(rows)}\n\nEinzelergebnisse: {out}")
 

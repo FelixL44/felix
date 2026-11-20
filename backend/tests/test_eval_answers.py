@@ -20,6 +20,14 @@ def test_correct_source_must_be_cited_not_only_found():
     assert not other_page["stelle_gefunden"] and not other_page["richtig_belegt"]
 
 
+def test_law_questions_need_the_right_paragraph():
+    laws = [{"n": 1, "file": "Mietrecht.md", "page": None, "label": "Mietrecht.md, Abschnitt „§ 573 Ordentliche Kündigung des Vermieters“"},
+            {"n": 2, "file": "Mietrecht.md", "page": None, "label": "Mietrecht.md, Abschnitt „§ 573b Teilkündigung des Vermieters“"}]
+    assert score("Eine Teilkündigung geht nur ausnahmsweise [2].", laws, "Mietrecht.md", None, ["§ 573b"])["richtig_belegt"]
+    assert not score("Eigenbedarf [1].", laws, "Mietrecht.md", None, ["§ 573b"])["richtig_belegt"]  # § 573 ≠ § 573b
+    assert score("Eigenbedarf [1].", laws, "Mietrecht.md", None)["richtig_belegt"]  # ohne Paragraphen zählt die Datei
+
+
 def test_nothing_found_language_and_chinese():
     nothing = score(f"{NOTHING_FOUND} Die Quellen behandeln das nicht.", SOURCES, None, None)
     assert nothing["nichts_gefunden"] and not nothing["richtig_belegt"] and nothing["belege"] == []

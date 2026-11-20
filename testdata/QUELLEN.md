@@ -20,3 +20,16 @@ nicht mehr unter CC BY. Für diesen nicht-kommerziellen, lokalen Test ist das er
 | Datei | Quelle |
 |---|---|
 | `Einführung Psychologie/Lehrbuch/OpenStax_Psychology_2e.pdf` | Spielman, R. M., Jenkins, W. J., & Lovett, M. D. *Psychology 2e*. OpenStax, Rice University. https://openstax.org/details/books/psychology-2e (PDF: assets.openstax.org/…/Psychology2e_WEB.pdf, unverändert) |
+
+## Jura
+
+`Jura/Gesetze/Kaufrecht.md` und `Jura/Gesetze/Mietrecht.md` erzeugt `make_jura.py` aus dem BGB als XML von
+[gesetze-im-internet.de](https://www.gesetze-im-internet.de/bgb/) (Bundesministerium der Justiz). Laut
+[Hinweisen](https://www.gesetze-im-internet.de/hinweise.html) frei nutzbar und weitergebbar; nicht die amtliche Fassung
+(die steht im Bundesgesetzblatt). Der Stand steht im Kopf jeder Datei.
+
+Die Jura-Testfragen (`questions_jura.json`, nicht eingecheckt) stammen aus dem Evaluationsteil von **GerLayQA**:
+Büttner, M., & Habernal, I. (2024). Answering legal questions from laymen in German civil law system. *EACL 2024*.
+https://aclanthology.org/2024.eacl-long.122 · Daten: https://github.com/trusthlt/eacl24-german-legal-questions
+(Commit `cbc4659`). Code unter Apache-2.0, die Daten laut README nur für nichtkommerzielle, wissenschaftliche Zwecke;
+deshalb erzeugt `make_jura.py` die Datei lokal, statt sie mitzuliefern.
