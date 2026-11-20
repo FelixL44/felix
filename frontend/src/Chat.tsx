@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type ChatRow, type Message, type Source, type Tree } from './api'
+import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type ChatRow, type Message, type Notebook, type Source, type Tree } from './api'
 import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
@@ -16,9 +16,11 @@ type Props = {
   setFastMode: (on: boolean) => void
   onBusy: (busy: boolean) => void // während Antworten und Notiz-Dialogen fragt Félix nicht nach Rückmeldung
   canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
+  notebook?: Notebook
 }
 
-export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, onBusy, canRate }: Props) {
+export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, onBusy, canRate, notebook }: Props) {
+  const notebookId = notebook?.id ?? null
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -45,8 +47,9 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
     .sort((a, b) => a.label.localeCompare(b.label, 'de'))
 
   const loadChats = useCallback(
-    () => api<ChatRow[]>('/chats').then((all) => setChats(all.filter((c) => c.module_id === moduleId))),
-    [moduleId],
+    () => api<ChatRow[]>('/chats').then((all) => setChats(all.filter((c) => notebookId === null
+      ? c.module_id === moduleId && c.notebook_id === null : c.notebook_id === notebookId))),
+    [moduleId, notebookId],
   )
   useEffect(() => {
     loadChats().catch((e) => setError(e.message)) // Modulwechsel: App legt Chat per key neu an
@@ -91,7 +94,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
         .filter((f) => f.parent_id === null && f.id !== tree.inbox)
         .sort((a, b) => Number(b.id === moduleId) - Number(a.id === moduleId) || byName(a, b))
       if (!modules.length) throw new Error('Bitte zuerst ein Modul anlegen, in dem die Notiz gespeichert werden kann.')
-      const target = await ask({
+      const target = notebookId !== null ? String(moduleId) : await ask({
         title: 'Notiz in welchem Modul speichern?',
         options: modules.map((m) => ({ value: String(m.id), label: m.name })),
         confirm: 'Weiter',
@@ -104,7 +107,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
         confirm: 'Speichern und prüfen',
       })
       if (title === null) return
-      const note = await send<{ id: number; name: string }>('POST', '/notes', {
+      const note = await send<{ id: number; name: string }>('POST', notebookId === null ? '/notes' : `/notebooks/${notebookId}/notes`, {
         folder_id: Number(target), title: title.trim(), text: chatNoteText(title.trim(), question, message),
       })
       onNoteCreated(note)
@@ -128,7 +131,8 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
     try {
       let id = chatId
       if (id === null) {
-        const created = await send<ChatRow>('POST', '/chats', { folder_id: scope ? Number(scope) : moduleId, file_ids: selectedFiles })
+        const created = await send<ChatRow>('POST', '/chats', notebookId === null
+          ? { folder_id: scope ? Number(scope) : moduleId, file_ids: selectedFiles } : { notebook_id: notebookId })
         id = created.id
         setChatId(id)
         setChats((all) => [created, ...all])
@@ -176,7 +180,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
 
   return (
     <div className="flex h-full min-h-0 gap-6">
-      <aside className="flex w-60 shrink-0 flex-col">
+      {notebookId === null && <aside className="flex w-60 shrink-0 flex-col">
         <button disabled={busy} onClick={newChat} className="mb-3 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
           + Neuer Chat
         </button>
@@ -198,11 +202,21 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
             </div>
           ))}
         </nav>
-      </aside>
+      </aside>}
 
       <section className="flex min-w-0 flex-1 flex-col rounded-lg border border-gray-200 bg-white">
         <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 px-5 py-3">
           <h2 className="mr-auto text-lg font-semibold">{current?.title ?? 'Neuer Chat'}</h2>
+          {notebookId !== null && <>
+            <select aria-label="Notebook-Chat auswählen" disabled={busy} value={chatId ?? ''}
+              onChange={(e) => e.target.value ? openChat(Number(e.target.value)).catch((e) => setError(e.message)) : newChat()}
+              className="min-w-0 max-w-52 rounded border border-gray-300 px-2 py-1 text-sm">
+              <option value="">Neuer Chat</option>
+              {chats.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+            </select>
+            <button disabled={busy} onClick={newChat} className="text-sm text-blue-700 underline">+ Neuer Chat</button>
+            {current && <button disabled={busy} onClick={() => removeChat(current).catch((e) => setError(e.message))} className="text-sm text-gray-500 underline">Chat löschen</button>}
+          </>}
           <label
             className="flex items-center gap-2 text-sm text-gray-600"
             title="3 statt 5 Quellen und knappe Antworten: auf älteren Laptops spürbar schneller"
@@ -210,7 +224,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
             <input type="checkbox" checked={fastMode} onChange={(e) => setFastMode(e.target.checked)} />
             Schnellmodus
           </label>
-          {current ? (
+          {notebookId !== null ? <span className="text-sm text-gray-500">Sucht nur in den eingeschlossenen Notebook-Quellen und fertigen Notizen.</span> : current ? (
             <span className="text-sm text-gray-500">Sucht in: {current.file_ids === null ? scopeLabel : `${current.file_ids.length} ausgewählten ${current.file_ids.length === 1 ? 'Datei' : 'Dateien'}`}</span>
           ) : (
             <label className="flex items-center gap-2 text-sm text-gray-600">
@@ -230,7 +244,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
           )}
         </header>
 
-        {chatId === null && (
+        {notebookId === null && chatId === null && (
           <div className="border-b border-gray-200 px-5 py-3 text-sm">
             <label className="flex items-center gap-2">
               <input type="checkbox" disabled={busy} checked={selectedFiles !== null} onChange={(e) => setSelectedFiles(e.target.checked ? [] : null)} />
@@ -255,7 +269,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
             )}
           </div>
         )}
-        {current && current.file_ids !== null && (
+        {notebookId === null && current && current.file_ids !== null && (
           <div className="border-b border-gray-200 px-5 py-3 text-sm text-gray-600">
             <details>
               <summary className="cursor-pointer">Ausgewählte Dateien ansehen</summary>

@@ -94,7 +94,7 @@ def _model(v):
 
 
 _model.values = _model_choice.values
-AREA = choice("dateien", "chat", "lernen", "karten", "abfrage", "glossar", "einstellungen", "suche", "eingang", "mitschreiben")
+AREA = choice("dateien", "chat", "lernen", "karten", "abfrage", "glossar", "einstellungen", "suche", "eingang", "mitschreiben", "notebooks")
 EXTENSION = choice(*(e.lstrip(".") for e in SEARCHABLE), "sav", "csv", "zip", other="andere")
 ERROR = choice(
     "einlesen_datei_fehlt", "einlesen_lesefehler", "einlesen_absturz", "einlesen_unerwartet",

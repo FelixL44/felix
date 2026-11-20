@@ -20,6 +20,7 @@ dependencies = [
     "uvicorn>=0.54.0",
     "posthog==7.67.0",
     "onnxruntime>=1.31.0 ; sys_platform != 'darwin'",
+    "youtube-transcript-api>=1.2.4,<2",
 ]
 
 [project.scripts]
