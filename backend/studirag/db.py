@@ -129,6 +129,28 @@ MIGRATIONS = [
         PRIMARY KEY (job_id, batch)
     );
     """,
+    """
+    CREATE TABLE notebooks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        module_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        name TEXT NOT NULL COLLATE NOCASE,
+        description TEXT NOT NULL DEFAULT '',
+        name_key TEXT NOT NULL,
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (module_id, name_key)
+    );
+    CREATE TABLE notebook_files (
+        notebook_id INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+        file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('source', 'note')),
+        included INTEGER NOT NULL DEFAULT 1 CHECK (included IN (0, 1)),
+        PRIMARY KEY (notebook_id, file_id)
+    );
+    ALTER TABLE chats ADD COLUMN notebook_id INTEGER REFERENCES notebooks(id) ON DELETE CASCADE;
+    CREATE INDEX chats_notebook ON chats(notebook_id);
+    ALTER TABLE files ADD COLUMN source_url TEXT;
+    """,
 ]
 
 

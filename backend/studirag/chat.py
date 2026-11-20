@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import jobs
+from . import jobs, notebooks
 from .api import store
 from .db import connect
 from .providers import FOREIGN_SCRIPT, ProviderError, get_provider, warm_up
@@ -49,15 +49,19 @@ Zusammenhang zählen nicht.
 FAST_RULE = "\n- Antworte in höchstens 3 Sätzen."
 
 
-def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False) -> list[dict]:
+def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False, notebook: dict | None = None) -> list[dict]:
     context = "\n\n".join(f"[{s['n']}] {s['label']}\n{s['text']}" for s in sources)
     # Frühere Antworten bewusst nicht mitschicken: qwen2.5:7b schrieb sie bei neuen Fragen ab und ergänzte Wissen von
     # außen (Pilot 25.10.2026; Testdaten, je 5 Läufe: Wiederholung 3 → 0, erfundene Formel 5 → 0, Rückfragen 8/10 → 10/10)
     previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
     # Die vorige Frage ausdrücklich nennen: Ohne sie erkannte qwen2.5:7b Rückfragen nicht (getestet)
     asked = f"Vorige Frage: {previous}\nFrage: {question}" if previous else f"Frage: {question}"
+    project = (
+        f"Projektinformation (keine Wissensquelle):\nNotebook: {notebook['name']}\nBeschreibung: {notebook['description']}\n\n"
+        if notebook is not None else ""
+    )
     return [
-        {"role": "system", "content": SYSTEM + (FAST_RULE if fast else "")},
+        {"role": "system", "content": project + SYSTEM + (FAST_RULE if fast else "")},
         # Sprache auch ganz am Ende: kleine Modelle halten sich am stärksten an das zuletzt Gelesene (Qwen → Chinesisch)
         {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}\n\nAntworte auf Deutsch."},
     ]
@@ -69,6 +73,7 @@ FileId = Annotated[int, Field(strict=True, gt=0)]
 class ChatIn(BaseModel):
     folder_id: int | None = None  # Suchbereich: None = alle Module, sonst ein Modul oder Ordner
     file_ids: list[FileId] | None = Field(default=None, min_length=1)
+    notebook_id: FileId | None = None
 
 
 class ChatPatch(BaseModel):
@@ -85,9 +90,10 @@ def _with_files(s: Store, rows) -> list[dict]:
     chats = []
     for row in rows:
         chat = dict(row)
-        chat["file_ids"] = (
+        files_only = chat.pop("files_only")
+        chat["file_ids"] = notebooks.source_ids(s, chat["notebook_id"]) if chat["notebook_id"] is not None else (
             [r[0] for r in s.conn.execute("SELECT file_id FROM chat_files WHERE chat_id = ? ORDER BY file_id", (chat["id"],))]
-            if chat.pop("files_only") else None
+            if files_only else None
         )
         chats.append(chat)
     return chats
@@ -133,11 +139,18 @@ def list_chats(s: Store = Depends(store)):
 
 @router.post("/chats")
 def create_chat(body: ChatIn, s: Store = Depends(store)):
-    module_id, folder_id = _scope(s, body.folder_id)
-    _validate_files(s, body.file_ids, body.folder_id)
+    if body.notebook_id is not None:
+        book = notebooks.notebook(s, body.notebook_id, writable=True)
+        if body.folder_id not in (None, book["module_id"]) or body.file_ids is not None:
+            raise UserError("Der Suchbereich eines Notebook-Chats wird durch seine Notebook-Quellen bestimmt.")
+        module_id, folder_id = book["module_id"], None
+    else:
+        module_id, folder_id = _scope(s, body.folder_id)
+        _validate_files(s, body.file_ids, body.folder_id)
     with s.conn:
         chat_id = s.conn.execute(
-            "INSERT INTO chats (module_id, folder_id, title) VALUES (?, ?, ?)", (module_id, folder_id, NEW_TITLE)
+            "INSERT INTO chats (module_id, folder_id, title, notebook_id) VALUES (?, ?, ?, ?)",
+            (module_id, folder_id, NEW_TITLE, body.notebook_id),
         ).lastrowid
         if body.file_ids is not None:
             _set_files(s, chat_id, body.file_ids)
@@ -154,6 +167,8 @@ def get_chat(chat_id: int, s: Store = Depends(store)):
 @router.patch("/chats/{chat_id}")
 def update_chat(chat_id: int, body: ChatPatch, s: Store = Depends(store)):
     chat = _chat(s, chat_id)
+    if chat["notebook_id"] is not None and ({"folder_id", "file_ids"} & body.model_fields_set):
+        raise UserError("Bitte die Quellen direkt im Notebook auswählen. Sein Chat bleibt auf dieses Notebook begrenzt.")
     if "folder_id" in body.model_fields_set or "file_ids" in body.model_fields_set:
         scope = body.folder_id if "folder_id" in body.model_fields_set else chat["folder_id"] or chat["module_id"]
         _validate_files(s, body.file_ids if "file_ids" in body.model_fields_set else chat["file_ids"], scope)
@@ -179,6 +194,7 @@ def delete_chat(chat_id: int, s: Store = Depends(store)):
 def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(store)):
     """Antwort als NDJSON-Stream: {type: sources}, {type: token}…, dann {type: done} oder {type: error}."""
     chat = _chat(s, chat_id)
+    book = notebooks.notebook(s, chat["notebook_id"], writable=True) if chat["notebook_id"] is not None else None
     settings = load(s.conn)
     model = _chat_model(s, settings, chat["module_id"])
     if not model:
@@ -209,10 +225,12 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         for n, h in enumerate(hits, 1)
     ]
     if sources:
-        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"])
+        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"], notebook=book)
         start = partial(get_provider(settings).chat_stream, model, messages)
     else:
         reason = (
+            "In diesem Notebook sind noch keine eingeschlossenen Quellen durchsuchbar. Bitte Quellen hinzufügen oder einlesen lassen."
+            if book is not None else
             "Die ausgewählten Dateien sind in diesem Bereich nicht mehr durchsuchbar. Bitte starte einen neuen Chat mit einer anderen Auswahl."
             if chat["file_ids"] is not None else "In diesem Bereich gibt es noch keine durchsuchbaren Dateien."
         )

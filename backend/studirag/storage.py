@@ -227,7 +227,7 @@ class Store:
     # --- Dateien -------------------------------------------------------------
 
     def save_upload(self, folder_id: int | None, rel_path: str, data: BinaryIO, status: str | None = None,
-                    on_create: Callable[[int], None] | None = None) -> int | None:
+                    on_create: Callable[[int], None] | None = None, deduplicate: bool = True) -> int | None:
         """Speichert eine hochgeladene Datei; rel_path darf Unterordner enthalten (Ordner-Upload).
 
         folder_id=None: der oberste Ordner in rel_path wird zum Modul (ohne Standardordner,
@@ -257,7 +257,7 @@ class Store:
                 shutil.copyfileobj(data, out)
             # Ganzer Ordner noch einmal hineingezogen: Unverändertes nicht als „Name (2)“ doppelt ablegen und einlesen
             same = self.conn.execute("SELECT id, name FROM files WHERE folder_id = ? AND name = ?", (folder_id, name)).fetchone()
-            if same and _same_content(directory / same["name"], part):
+            if deduplicate and same and _same_content(directory / same["name"], part):
                 if on_create is not None:
                     with self.conn:
                         on_create(same["id"])
@@ -291,7 +291,7 @@ class Store:
         return candidate
 
     def create_note(self, folder_id: int, title: str, text: str | None = None,
-                    on_create: Callable[[int], None] | None = None) -> int:
+                    on_create: Callable[[int], None] | None = None, deduplicate: bool = True) -> int:
         """Neue Mitschrift als Markdown-Datei; in einem Modul landet sie in dessen Ordner „Notizen“, falls es ihn gibt."""
         title = clean_name(title)
         if self.folder(folder_id)["parent_id"] is None:
@@ -299,7 +299,7 @@ class Store:
             folder_id = notes["id"] if notes else folder_id
         # Erst bei „Fertig“ einlesen: KI-Notizen vorher prüfen, leere Mitschriften enthalten nur den Titel.
         content = text if text is not None else f"# {title}\n\n"
-        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(content.encode("utf-8")), status="done", on_create=on_create)
+        file_id = self.save_upload(folder_id, f"{title}.md", BytesIO(content.encode("utf-8")), status="done", on_create=on_create, deduplicate=deduplicate)
         assert file_id is not None  # nur versteckte Namen werden übersprungen, clean_name lässt keine zu
         return file_id
 

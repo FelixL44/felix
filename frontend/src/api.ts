@@ -29,7 +29,13 @@ export type Settings = {
 export type TrackedEvent = { ts: number; name: string; props: Record<string, unknown>; sent: boolean }
 export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string }
 export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; error?: string }
-export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; title: string; created_at: string }
+export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; title: string; created_at: string }
+export type Notebook = {
+  id: number; module_id: number; name: string; description: string; archived: boolean; created_at: string
+  source_count?: number; note_count?: number
+}
+export type NotebookFile = FileItem & { role: 'source' | 'note'; included: boolean; in_module: boolean; source_url: string | null; sha256: string | null }
+export type NotebookDetail = Notebook & { files: NotebookFile[] }
 export type CardSource = { file_id: number; file: string; page: number | null; label: string }
 export type Card = {
   id: number
@@ -143,7 +149,7 @@ export async function streamChat(chatId: number, content: string, onEvent: (e: C
 }
 
 /** folderId null: oberster Ordner der Pfade wird ein neues Modul. */
-export async function uploadAll(folderId: number | null, items: Upload[], onProgress: (done: number) => void) {
+export async function uploadAll(folderId: number | null, items: Upload[], onProgress: (done: number) => void, notebookId?: number) {
   // In kleinen Paketen: hält Anfragen klein und zeigt Fortschritt
   for (let i = 0; i < items.length; i += 10) {
     const form = new FormData()
@@ -152,7 +158,7 @@ export async function uploadAll(folderId: number | null, items: Upload[], onProg
       form.append('files', u.file)
       form.append('paths', u.path)
     }
-    await api('/files', { method: 'POST', body: form })
+    await api(notebookId === undefined ? '/files' : `/notebooks/${notebookId}/files`, { method: 'POST', body: form })
     onProgress(Math.min(i + 10, items.length))
   }
 }

@@ -2,7 +2,7 @@
 
 Die App heißt für Nutzerinnen **Félix.** („Félix“ in #7845CC, „.“ in #00F5D4; im Fließtext „Félix“ ohne Punkt). Intern bleiben Paket `studirag`, Datenordner `~/StudiRAG`, `STUDIRAG_*`-Variablen und Header `X-Studirag`, damit vorhandene Daten weiter funktionieren.
 
-Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): alles läuft lokal, das Sprachmodell über Ollama. Einzige Verbindung nach außen: anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung und ohne Inhalte (siehe „Statistik-Versand“).
+Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“).
 
 - Entwickelt wird **nur mit Testdaten** unter `testdata/` (selbst erzeugt oder Open Access mit CC-BY). Nie nach echten Unterlagen fragen.
 - Zielrechner: MacBook Pro 2019, Intel i9, 16 GB, Safari. Entwicklungsrechner: Apple Silicon (M5).
@@ -43,6 +43,7 @@ backend/studirag/   main.py (App, Middleware, Start), api.py (Routen), storage.p
                     settings.py (Einstellungen + Verbindungstest), chat.py (Chats, Prompt, Streaming),
                     cards.py (Karteikarten), glossary.py (Glossar), quiz.py („Frag mich ab“),
                     jobs.py (Hintergrundaufträge ans Modell + gemeinsame Helfer für Karten/Glossar),
+                    notebooks.py (Arbeitsplätze im Modul, Quellen-/Notizverknüpfungen), youtube.py (gezielter Untertitelimport),
                     onboarding.py (Einrichtung in der App: Ollama-Status, Modelle laden mit Fortschritt),
                     telemetry.py (anonyme Nutzungsdaten: Positivliste EVENTS, Tracker, Systeminfo)
 backend/tests/      pytest; conftest: Netzsperre für alle Tests, Papierkorb → Temp-Ordner, Fake-Embeddings, Docling im Testprozess
@@ -247,8 +248,17 @@ Nichts committen, bis der Auftraggeber es sagt.
 - Tempo auf dem i9 bleibt der Engpass (lokal ~1–3 min pro Antwort). Besprochen: EU-Anbieter mit OpenAI-kompatibler API (IONOS, STACKIT, Scaleway, Mistral, T-Systems) über den vorhandenen Provider „openai“ – im Chat verlassen nur die 3–5 Quellen-Ausschnitte den Rechner, Embeddings/Dokumente bleiben lokal (Lernfunktionen: siehe TODO darunter); vorher Uni-Regel und Lizenzen der Unterlagen klären. Alternative: gebrauchtes Apple-Silicon-Gerät.
 - **TODO vor V2 – Datenmenge der Lernfunktionen:** Karteikarten, Glossar und „Frag mich ab“ nutzen denselben Provider wie der Chat (`jobs.over_file`, `quiz.question`/`quiz.grade` über `get_provider`). Mit einem externen Server gingen beim Auftrag „20 Karten aus Datei“ bis zu 4 × 7.000 Zeichen der Datei hinaus, nicht nur 3–5 Ausschnitte; `remote_warning` spricht nur von „Textausschnitten“. Entscheiden: Lernfunktionen fest über Ollama (`Ollama(settings)` statt `get_provider(settings)`, 3 Stellen) oder Warnung und Angaben gegenüber der Uni ehrlich anpassen.
 
+### Notebooks und YouTube-Quellen (19.11.2026)
+
+- **Notebook = logischer Arbeitsplatz im Modul**, kein neues Dateiformat: `notebooks` (Name, Beschreibung, archiviert), `notebook_files` (Datei-ID, Quelle/Notiz, im Chat eingeschlossen), `chats.notebook_id`. Migration 9 ergänzt vorhandene Daten. Namen werden NFC-normalisiert und über `name_key`/`casefold` auch bei Umlauten eindeutig gehalten.
+- **Quellen sind normale Moduldateien**: vorhandene verknüpfen oder im Notebook hochladen/Text einfügen. Eine Datei kann in mehreren Notebooks vorkommen. Entfernen einer Verknüpfung/Notebook löscht keine Dateien; Notebook löschen entfernt seine Chats. Aus dem Modul verschobene Quellen bleiben sichtbar, werden beim Suchen aber ausgeschlossen. Leerer Bereich weicht niemals auf andere Moduldateien aus.
+- **Notizen** verwenden `Store.create_note` und den bestehenden Editor; erst „Fertig“ indexiert. Notebook-Notizen erhalten auch bei gleichem Titel/Inhalt eigene Dateien (`deduplicate=False`), damit zwei Arbeitsplätze nicht versehentlich dieselbe Notiz bearbeiten. Neue Datei und Verknüpfung werden über den bestehenden `on_create`-Callback zusammen gespeichert.
+- **Notebook-Chat** nutzt die aktuelle Quellen-/Notizauswahl, auch in alten Sitzungen. Name/Beschreibung stehen als Projektinformation vor den festen Quellenregeln. Der normale Modul-Chat bleibt getrennt. Vorladen über den vorhandenen lokalen Warmup-Endpunkt beim Öffnen eines Notebooks.
+- **YouTube** nutzt `youtube-transcript-api` (Lock: 1.2.5). Nur explizit über „Importieren“: streng geprüfte Video-URL → Video-ID → anonyme Session, HTTPS nur zu youtube.com/www.youtube.com, ohne Umgebungs-Proxies oder Redirects. Keine Browser-Cookies, Audio-/Videodownloads, eingebetteten Player oder automatische Übersetzung. Deutsch, dann Englisch, sonst verfügbare Sprache; lokale Markdown-Datei mit Minuten-Zeitmarken und `files.source_url`. Dasselbe Video im selben Modul wird wiederverwendet.
+- **Datenschutz**: keine lokalen Dateien, Notizen, Notebook-Beschreibungen oder Chat-Fragen an YouTube. Keine Titel/URLs/Inhalte in Telemetrie; nur der feste Bereichswert `notebooks` ist ergänzt. Fehlende/gesperrte Untertitel erzeugen feste deutsche Meldungen ohne rohe Providerdetails. Herkunft/Lizenz der Open-Notebook-Referenz: `THIRD_PARTY_NOTICES.md`. Prüfungen/Abgrenzung: `NOTEBOOK_PLAN.md`.
+
 ## Konventionen
 
 - Oberfläche und Fehlermeldungen auf Deutsch, verständlich für Nicht-Techniker (`UserError`/`NotFound`/`Conflict` → HTTP 400/404/409 mit `detail`).
-- Keine CDNs, keine Webfonts. Netzwerk nur zu Ollama auf localhost, dazu mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie Inhalte).
+- Keine CDNs, keine Webfonts. Modelle nur auf localhost; zusätzlich gezielter YouTube-Untertitelabruf nach „Importieren“ und mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie lokale Inhalte).
 - Server lauscht nur auf `127.0.0.1:8765` (`STUDIRAG_PORT` überschreibt den Port).

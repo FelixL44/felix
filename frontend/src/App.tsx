@@ -8,6 +8,7 @@ import { Files } from './Files'
 import { Glossary } from './Glossary'
 import { Inbox } from './Inbox'
 import { Notes } from './Notes'
+import { Notebooks } from './Notebooks'
 import { Onboarding, type Stage } from './Onboarding'
 import { Quiz } from './Quiz'
 import { setSound } from './reward'
@@ -15,7 +16,7 @@ import { Search } from './Search'
 import { SettingsPage } from './Settings'
 import { Viewer } from './Viewer'
 
-export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox'
+export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox' | 'notebooks'
 const VIEWS: [View, string, string][] = [
   ['files', 'Dateien', 'Dateien'],
   ['chat', 'Chat', 'Chat'],
@@ -25,7 +26,7 @@ const VIEWS: [View, string, string][] = [
 export type LearnTab = 'cards' | 'quiz' | 'glossary'
 // Bereichsnamen der Nutzungsdaten (telemetry.AREA)
 const AREAS: Record<View | LearnTab, string> = {
-  files: 'dateien', chat: 'chat', learn: 'lernen', settings: 'einstellungen', search: 'suche', inbox: 'eingang',
+  files: 'dateien', chat: 'chat', learn: 'lernen', settings: 'einstellungen', search: 'suche', inbox: 'eingang', notebooks: 'notebooks',
   cards: 'karten', quiz: 'abfrage', glossary: 'glossar',
 }  // prettier-ignore
 const LEARN_TABS: [LearnTab, string][] = [
@@ -139,6 +140,19 @@ export default function App() {
       track('error', { code: 'aktion_fehlgeschlagen', ort: view === 'files' || view === 'inbox' ? 'dateien' : 'sonst' })
     }
     await load().catch(() => {})
+  }
+
+  function setFastMode(on: boolean) {
+    setSettings((s) => s && { ...s, fast_mode: on })
+    send<Settings>('PUT', '/settings', { fast_mode: on }).then(setSettings, (e) => {
+      setError(e.message)
+      api<Settings>('/settings').then(setSettings)
+    })
+  }
+
+  function openNote(file: { id: number; name: string }) {
+    setWriting({ file, slides: null, slideFiles: [] })
+    load().catch((e) => setError(e.message))
   }
 
   async function upload(folderId: number | null, items: Upload[], ziel: 'modul' | 'eingang' | 'neues_modul' = 'modul') {
@@ -264,6 +278,10 @@ export default function App() {
           <span aria-hidden>📥</span> Eingang
           {inboxCount > 0 && <span className="ml-auto rounded-full bg-blue-600 px-2 text-xs font-medium text-white">{inboxCount}</span>}
         </button>
+        <button onClick={() => setView('notebooks')} aria-current={view === 'notebooks'}
+          className={`mx-2 mb-3 rounded-md px-3 py-2 text-left ${view === 'notebooks' ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}>
+          <span aria-hidden>📓</span> Notebooks
+        </button>
         <div data-tour="modules" className="flex min-h-0 flex-1 flex-col">
           <h2 className="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">Module</h2>
           <nav
@@ -295,7 +313,7 @@ export default function App() {
         </p>
       </aside>
 
-      <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' ? 'overflow-hidden' : 'overflow-auto'}`}>
+      <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' || view === 'notebooks' ? 'overflow-hidden' : 'overflow-auto'}`}>
         {settings?.remote_warning && (
           <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
             ⚠️ {settings.remote_warning}
@@ -329,6 +347,10 @@ export default function App() {
         )}
 
         <div className="min-h-0 flex-1">
+          {view === 'notebooks' && (fileModule ? <Notebooks key={fileModule.id} tree={tree} module={fileModule} name={name}
+            reloadTree={load} openFile={(file) => setViewing({ file })} openSource={(s) => openSource(s, 'chat', s.n)} openNote={openNote}
+            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} onBusy={setAnswering} canRate={settings?.telemetry === true} />
+            : <p className="mt-24 text-center text-gray-600">Lege zuerst links ein Modul an. Darin kannst du Notebooks für deine Themen erstellen.</p>)}
           {view === 'files' &&
             (fileModule ? (
               <Files
@@ -360,18 +382,9 @@ export default function App() {
               moduleId={moduleId}
               initialFileId={chatFile}
               fastMode={settings?.fast_mode ?? false}
-              setFastMode={(on) => {
-                setSettings((s) => s && { ...s, fast_mode: on }) // sofort zeigen, Speichern läuft nebenher
-                send<Settings>('PUT', '/settings', { fast_mode: on }).then(setSettings, (e) => {
-                  setError(e.message)
-                  api<Settings>('/settings').then(setSettings)
-                })
-              }}
+              setFastMode={setFastMode}
               openSource={(s) => openSource(s, 'chat', s.n)}
-              onNoteCreated={(file) => {
-                setWriting({ file, slides: null, slideFiles: [] })
-                load().catch((e) => setError(e.message))
-              }}
+              onNoteCreated={openNote}
               onBusy={setAnswering}
               canRate={settings?.telemetry === true}
             />

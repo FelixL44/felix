@@ -5,8 +5,9 @@ auf welche Stelle in deinen Unterlagen sie sich stützt. Ein Klick darauf öffne
 
 **Deine Unterlagen bleiben auf deinem Laptop.** Deine Dateien, die Suche und das Sprachmodell laufen nur hier; keine Datei,
 kein Dateiname, keine Frage und keine Antwort wird ins Internet geschickt. Damit erfüllst du die Regel deiner Uni, Skripte und
-Paper nicht in KI-Dienste außerhalb der EU zu laden. Einzige Ausnahme, nur wenn du zustimmst: eine anonyme Nutzungsstatistik
-(siehe „Datenschutz“ unten).
+Paper nicht in KI-Dienste außerhalb der EU zu laden. Wenn du einen YouTube-Link importierst, ruft Félix gezielt dessen
+öffentliche Untertitel bei YouTube ab; lokale Unterlagen und Fragen werden dabei nicht gesendet. Zusätzlich gibt es,
+nur mit deiner Zustimmung, eine anonyme Nutzungsstatistik (siehe „Datenschutz“ unten).
 
 Félix akzeptiert nur Modell-Server auf `127.0.0.1`, `localhost` oder `[::1]`. Auch dort bitte **lokal ausgeführte Modelle**
 wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst Inhalte weiterleitet, kann Félix nicht kontrollieren.
@@ -57,6 +58,34 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
   gilt diese Erkennung nicht; prüfe den Entwurf deshalb auch darauf.
 - Namen wählen und **Als Notiz speichern**: Die geprüfte Fassung öffnet sich im Notiz-Editor. Erst mit **Fertig** wird sie
   für die Suche eingelesen. Der Entwurf und die Verknüpfung zur gespeicherten Notiz bleiben nach einem Neustart erhalten.
+
+**Notebooks: ein Arbeitsplatz pro Thema**
+
+- Links ein Modul wählen, dann **Notebooks → + Neues Notebook**. Name und optional eine Beschreibung eingeben,
+  zum Beispiel das Thema einer Hausarbeit. Ein Modul kann mehrere Notebooks enthalten.
+- Unter **Quellen** Dateien hochladen oder hineinziehen, **Vorhandene** Dateien verknüpfen oder eine **Text**quelle einfügen.
+  Neue Dateien liegen auch im Bereich „Dateien“ des Moduls. Eine vorhandene Quelle kann zu mehreren Notebooks gehören,
+  ohne erneut kopiert zu werden.
+- Die Häkchen bestimmen den Suchbereich des Notebook-Chats. Er verwendet nur eingeschlossene Quellen und eingelesene Notizen
+  dieses Notebooks. Ändert sich die Auswahl, gilt das auch für den nächsten Beitrag in einem bestehenden Chat.
+  Gelöschte oder in ein anderes Modul verschobene Quellen werden nicht durch andere Dateien ersetzt.
+- **+ Neue Notiz** öffnet den bekannten Editor. **Als Notiz speichern** unter einer Notebook-Chat-Antwort legt die Notiz
+  direkt in diesem Notebook an. Erst mit **Fertig** wird sie durchsuchbar.
+- **Archivieren** blendet ein Notebook aus der aktiven Liste aus; unter **Archivierte Notebooks** lässt es sich wiederherstellen.
+  **Entfernen** löscht nach Bestätigung das Notebook und seine Chats. Alle Dateien und Notizen bleiben im Modul erhalten.
+
+**YouTube als Quelle im Notebook**
+
+- **YouTube** wählen, Video-Link und auf Wunsch einen Namen eingeben, dann **Importieren**.
+  Erst dieser Klick verbindet Félix mit YouTube, um vorhandene Untertitel abzurufen. Lokale Unterlagen, Notizen und Fragen
+  werden dabei nicht gesendet. Ein geöffnetes Notebook lädt keinen YouTube-Player und keine Vorschaubilder.
+- Félix bevorzugt deutsche, danach englische Untertitel; sonst nutzt er eine verfügbare Sprache. Der Text wird unverändert
+  in seiner Sprache als lokale Markdown-Datei gespeichert, mit Zeitmarken je Minute. Der Chat antwortet weiterhin auf Deutsch.
+- Ein bereits importiertes Video desselben Moduls wird verknüpft. Danach lassen sich seine gespeicherten Untertitel auch
+  offline durchsuchen. **Auf YouTube öffnen** öffnet das Original erst auf deinen Klick.
+- Es wird das **Transkript**, nicht die Videodatei oder deren Bilder importiert. Fehlende, private, gesperrte oder von YouTube
+  blockierte Untertitel können nicht importiert werden; eine automatische Audio-Transkription gibt es in dieser Version nicht.
+  Automatische Untertitel können falsch sein: wichtige Aussagen und Zeitstellen am Original prüfen.
 
 **Fragen stellen (Bereich „Chat“)**
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.

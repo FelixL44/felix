@@ -22,6 +22,23 @@ Notiere dir zuerst: **Rechner** (z. B. MacBook Air M2, 16 GB / Windows-Laptop mi
 - [ ] Unten links „Lese Dateien ein …“, danach „Alle Dateien durchsuchbar ✓“. Wie lange für wie viele Seiten?
 - [ ] Datei anklicken: öffnet sie sich? Umbenennen, verschieben, löschen (landet im Papierkorb?).
 
+## 2a. Notebooks
+
+- [ ] In einem Testmodul **Notebooks → + Neues Notebook**: Name und Beschreibung anlegen. Ein zweites Notebook im selben Modul anlegen.
+- [ ] Datei hochladen, Datei hineinziehen und Textquelle einfügen. Erscheinen die Dateien auch im Modul unter „Dateien“, und werden sie eingelesen?
+- [ ] **Vorhandene**: dieselbe eingelesene Testdatei in beiden Notebooks verknüpfen. Bleibt es auf der Platte bei einer Datei?
+- [ ] Im Notebook-Chat nach einem Inhalt fragen. Quellenbeleg öffnen. Eine Quelle abwählen: Reagiert das Häkchen sofort, und verwendet die nächste Antwort diese Quelle nicht mehr?
+- [ ] Alle Quellen/Notizen abwählen oder ein leeres Notebook öffnen. Sagt der Chat, dass im Notebook nichts durchsuchbar ist, statt aus anderen Moduldateien zu antworten?
+- [ ] **+ Neue Notiz** und **Als Notiz speichern** unter einer Antwort ausprobieren. Landen beide im richtigen Notebook? Zwei gleich benannte Notizen in zwei Notebooks dürfen sich beim Bearbeiten nicht gegenseitig ändern.
+- [ ] Eine Notebook-Notiz bearbeiten und **Fertig** klicken: Wird sie danach vom Notebook-Chat gefunden?
+- [ ] Eine verknüpfte Testdatei umbenennen, in einen anderen Ordner desselben Moduls und dann in ein anderes Modul verschieben. Bleibt die Verknüpfung erhalten, und wird sie außerhalb des Moduls klar als ausgeschlossen angezeigt?
+- [ ] Notebook archivieren und wiederherstellen; App neu starten: Sind Quellen, Notizen und Chats noch da?
+- [ ] Eine Quelle aus dem Notebook entfernen: Bleibt die Datei im Modul und im anderen Notebook erhalten? Notebook entfernen: Bleiben alle Dateien/Notizen im Modul erhalten, während nur dessen Chats verschwinden?
+- [ ] **YouTube**: öffentlichen Video-Link mit verfügbaren Untertiteln importieren. Ist vorher klar, dass YouTube kontaktiert wird? Erscheinen Original-Link, Sprache, Hinweis auf automatische Untertitel und Zeitmarken in der lokalen Datei?
+- [ ] Dasselbe Video im zweiten Notebook importieren: Wird die vorhandene Quelle wiederverwendet? App ohne Netz neu starten: Bleibt das gespeicherte Transkript durchsuchbar?
+- [ ] Ungültigen Link und ein Video ohne abrufbare Untertitel probieren: verständliche Meldung, Eingaben noch vorhanden, keine leere Quelle angelegt?
+- [ ] 900 Pixel breites Fenster und Dunkelmodus: Sind Quellen, Notizen, Chat-Auswahl und Eingabefeld erreichbar und lesbar?
+
 ## 3. Chat
 - [ ] Eine Frage zu deinen Dateien: Stimmt die Antwort? Öffnet ein Klick auf eine Quelle die richtige Seite?
 - [ ] Eine Frage, die nicht in den Dateien steht: Sagt Félix, dass es nichts gefunden hat?
