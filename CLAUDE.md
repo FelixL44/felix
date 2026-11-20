@@ -258,6 +258,16 @@ Nichts committen, bis der Auftraggeber es sagt.
 - **YouTube** nutzt `youtube-transcript-api` (Lock: 1.2.5). Nur explizit über „Importieren“: streng geprüfte Video-URL → Video-ID → anonyme Session, HTTPS nur zu youtube.com/www.youtube.com, ohne Umgebungs-Proxies oder Redirects. Keine Browser-Cookies, Audio-/Videodownloads, eingebetteten Player oder automatische Übersetzung. Deutsch, dann Englisch, sonst verfügbare Sprache; lokale Markdown-Datei mit Minuten-Zeitmarken und `files.source_url`. Dasselbe Video im selben Modul wird wiederverwendet.
 - **Datenschutz**: keine lokalen Dateien, Notizen, Notebook-Beschreibungen oder Chat-Fragen an YouTube. Keine Titel/URLs/Inhalte in Telemetrie; nur der feste Bereichswert `notebooks` ist ergänzt. Fehlende/gesperrte Untertitel erzeugen feste deutsche Meldungen ohne rohe Providerdetails. Herkunft/Lizenz der Open-Notebook-Referenz: `THIRD_PARTY_NOTICES.md`. Prüfungen/Abgrenzung: `NOTEBOOK_PLAN.md`.
 
+### Fachmodelle (feat/fachmodelle, 20.11.2026)
+
+Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Félix wählbar als „Jura-Modell“ usw. Lernprojekt des Auftraggebers; Fine-Tuning ändert Verhalten/Fachsprache, nicht Wissen (Wissen kommt weiter aus der Suche, später ggf. ein Hintergrund-Index je Fach, z. B. BGB).
+
+- **Namen**: Ollama-Name `felix-<fach>:<größe>` (z. B. `felix-jura:3b` Test, `felix-jura:7b` echt), angelegt mit `ollama create`. `settings.MODEL_LABELS` ordnet Ollama-Namen Anzeigenamen zu (`qwen2.5:7b` = „Standard-Modell“); `/api/settings` liefert sie als `model_labels`, `modelLabel()` in api.ts. Unbekannte Modelle zeigen ihren echten Namen. Neues Fachmodell = Eintrag in `MODEL_LABELS` und `telemetry.MODELS` (sonst zählt es als „andere“).
+- **Wahl pro Modul** über das vorhandene `folders.chat_model` (Einstellungen → „Eigenes Modell pro Modul“); der Chat-Kopf zeigt das antwortende Modell als Schlagwort. Karten/Glossar/Abfrage nutzen weiter das globale `cards_model`.
+- **Fehlt ein Fachmodell**, raten Hinweise nicht zu `ollama pull` (gibt es nur lokal): `settings._missing`, `providers.not_installed` (Text enthält weiter „nicht installiert“, daran hängt `telemetry.error_code`).
+- **Antwortqualität messen**: `scripts/eval_answers.py --modell <name>` (Index von eval_search, testdata/.eval/): beantwortet, mit Beleg, richtige Stelle belegt, „nichts gefunden“ bei `testdata/questions_none.json`, Deutsch, Chinesisch, Tempo. Streng: zitiert das Modell eine gleichwertige Stelle (z. B. im OpenStax-Lehrbuch), zählt das als falsch; für den Vergleich Basis ↔ Fine-Tune egal, gleicher Index. Ein Fine-Tune muss Belege [n], Deutsch und „nichts gefunden“ behalten, deshalb Trainingsdaten im Prompt-Format von `chat.build_messages`.
+- **Training lokal** auf dem M5 mit Unsloth Studio (offizieller Mac-Support über MLX; das Python-Paket Unsloth Core kann Apple Silicon laut Doku noch nicht), Export GGUF Q4_K_M.
+
 ## Konventionen
 
 - Oberfläche und Fehlermeldungen auf Deutsch, verständlich für Nicht-Techniker (`UserError`/`NotFound`/`Conflict` → HTTP 400/404/409 mit `detail`).

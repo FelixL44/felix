@@ -20,7 +20,7 @@ from studirag.main import create_app
 
 TESTDATA = Path(__file__).resolve().parents[2] / "testdata"
 WORK = TESTDATA / ".eval"
-SKIP = {"questions.json", "QUELLEN.md", "make_testdata.py"}
+SKIP = {"questions.json", "questions_none.json", "QUELLEN.md", "make_testdata.py"}
 
 
 def index_testdata(client: TestClient) -> None:

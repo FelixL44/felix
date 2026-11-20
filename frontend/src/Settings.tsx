@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, send, type Settings, type TrackedEvent, type Tree } from './api'
+import { api, modelLabel, send, type Settings, type TrackedEvent, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { StatsInfo } from './Onboarding'
@@ -110,7 +110,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
             <select className={field} value={form.chat_model} onChange={(e) => set({ chat_model: e.target.value })}>
               {!modelList.includes(form.chat_model) && <option value={form.chat_model}>{form.chat_model || 'Bitte wählen …'}</option>}
               {modelList.map((m) => (
-                <option key={m}>{m}</option>
+                <option key={m} value={m}>{modelLabel(settings, m)}</option>
               ))}
             </select>
           ) : (
@@ -121,7 +121,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
           <select className={field} value={form.cards_model} onChange={(e) => set({ cards_model: e.target.value })}>
             {!modelList.includes(form.cards_model) && <option value={form.cards_model}>{form.cards_model || 'Bitte wählen …'}</option>}
             {modelList.map((m) => (
-              <option key={m}>{m}</option>
+              <option key={m} value={m}>{modelLabel(settings, m)}</option>
             ))}
           </select>
         </Field>
@@ -170,7 +170,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 
       {modules.length > 0 && (
         <Section title="Eigenes Modell pro Modul">
-          <p className="text-gray-600">Optional, z. B. ein stärkeres Modell für Statistik.</p>
+          <p className="text-gray-600">Optional, z. B. das Jura-Modell für ein Jura-Modul oder ein stärkeres Modell für Statistik.</p>
           {modules.map((m) => (
             <Field key={m.id} label={m.name}>
               <select
@@ -178,9 +178,10 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
                 value={m.chat_model ?? ''}
                 onChange={(e) => send('PATCH', `/folders/${m.id}`, { chat_model: e.target.value || null }).then(reloadTree)}
               >
-                <option value="">Standard ({settings.chat_model || 'nicht gewählt'})</option>
+                <option value="">Standard ({settings.chat_model ? modelLabel(settings, settings.chat_model) : 'nicht gewählt'})</option>
+                {m.chat_model && !modelList.includes(m.chat_model) && <option value={m.chat_model}>{modelLabel(settings, m.chat_model)} (nicht installiert)</option>}
                 {modelList.map((model) => (
-                  <option key={model}>{model}</option>
+                  <option key={model} value={model}>{modelLabel(settings, model)}</option>
                 ))}
               </select>
             </Field>

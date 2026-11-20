@@ -25,6 +25,7 @@ export type Settings = {
   telemetry: boolean | null // anonyme Nutzungsstatistik; null = noch nicht gefragt
   remote_warning: string | null
   data_dir: string
+  model_labels: Record<string, string> // Ollama-Name → Anzeigename („Jura-Modell“)
 }
 export type TrackedEvent = { ts: number; name: string; props: Record<string, unknown>; sent: boolean }
 export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string }
@@ -187,6 +188,9 @@ export async function filesFromDrop(dt: DataTransfer): Promise<Upload[]> {
 
 export const filesFromInput = (list: FileList): Upload[] =>
   Array.from(list, (file) => ({ file, path: file.webkitRelativePath || file.name }))
+
+/** Anzeigename eines Modells („Jura-Modell“), sonst sein technischer Name. */
+export const modelLabel = (s: Settings, model: string) => s.model_labels[model.replace(/:latest$/, '')] ?? model
 
 export const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, 'de', { numeric: true })

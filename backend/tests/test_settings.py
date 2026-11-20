@@ -117,6 +117,20 @@ def test_check_explains_how_to_start_ollama(client):
     assert problems[0]["title"] == "Ollama läuft nicht" and "ollama.com" in problems[0]["help"]
 
 
+def test_fine_tuned_models_get_a_name_and_no_pull_hint(client):
+    """Fachmodelle heißen in der Oberfläche „Jura-Modell“; fehlen sie, hilft „ollama pull“ nicht (es gibt sie nur lokal)."""
+    from studirag.providers import ProviderError, not_installed
+    from studirag.telemetry import error_code
+
+    assert client.get("/api/settings").json()["model_labels"]["felix-jura:7b"] == "Jura-Modell"
+    assert settings.label("qwen2.5:7b") == "Standard-Modell" and settings.label("llama3.1:8b") == "llama3.1:8b"
+    hint = settings._missing("felix-jura:7b", "Das Chat-Modell")
+    assert hint["title"] == "Das Chat-Modell „Jura-Modell“ fehlt" and "ollama pull" not in hint["help"]
+    assert "ollama pull qwen2.5:7b" in settings._missing("qwen2.5:7b", "Das Chat-Modell")["help"]
+    assert "ollama pull" not in not_installed("felix-jura:3b")
+    assert error_code(ProviderError(not_installed("felix-jura:3b"))) == "modell_fehlt"
+
+
 def _installed_chat_model():
     try:
         models = Ollama(DEFAULTS).list_models()
