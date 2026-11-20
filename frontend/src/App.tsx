@@ -15,13 +15,14 @@ import { setSound } from './reward'
 import { Search } from './Search'
 import { SettingsPage } from './Settings'
 import { Viewer } from './Viewer'
+import { Icon } from './Icon'
 
 export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox' | 'notebooks'
 const VIEWS: [View, string, string][] = [
   ['files', 'Dateien', 'Dateien'],
   ['chat', 'Chat', 'Chat'],
   ['learn', 'Lernen', 'Karteikarten, Abfrage und Glossar'],
-  ['settings', '⚙︎', 'Einstellungen'],
+  ['settings', 'Einstellungen', 'Einstellungen'],
 ]
 export type LearnTab = 'cards' | 'quiz' | 'glossary'
 // Bereichsnamen der Nutzungsdaten (telemetry.AREA)
@@ -204,6 +205,9 @@ export default function App() {
   const counts = status?.counts ?? {}
   const working = (counts.pending ?? 0) + (counts.processing ?? 0)
   const selected = view === 'search' || view === 'inbox' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
+  // Zeile der Seitenleiste wie die Metadaten-Zeilen auf stripe.dev: gepunktete Trennlinie, aktiv = violetter Balken links
+  const row = (active: boolean) =>
+    `flex w-full items-center gap-2 border-b border-dotted border-gray-400 px-2 py-2 text-left text-sm ${active ? 'bg-blue-50 font-medium text-blue-800 shadow-[inset_2px_0_0_var(--color-blue-600)]' : 'hover:bg-gray-100'}`
   const moduleButton = (id: number | null, label: string) => (
     <button
       key={id ?? 'alle'}
@@ -213,7 +217,7 @@ export default function App() {
         if (view === 'search' || view === 'inbox') setView('files') // Suche und Eingang gehören zu keinem Modul
       }}
       aria-current={id === selected}
-      className={`block w-full truncate rounded-md px-3 py-2 text-left ${id === selected ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}
+      className={`${row(id === selected)} truncate`}
     >
       {label}
     </button>
@@ -221,13 +225,13 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-gray-50 text-gray-900">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-gray-200 bg-white">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-gray-300 bg-gray-50">
         {/* Georgia Pro, wo installiert (Microsoft-Schrift, darf nicht mitgeliefert werden); sonst das fast gleiche Georgia */}
         <h1 className="px-5 pt-4 pb-3 text-3xl font-bold" style={{ fontFamily: '"Georgia Pro", Georgia, serif' }}>
           <span className="text-[#7845CC]">Félix</span>
           <span className="text-[#00F5D4]">.</span>
         </h1>
-        <nav aria-label="Bereiche" className="mb-4 flex gap-1 px-3">
+        <nav aria-label="Bereiche" className="mb-4 flex gap-0.5 px-3">
           {VIEWS.map(([v, label, title]) => (
             <button
               key={v}
@@ -239,9 +243,9 @@ export default function App() {
               aria-current={v === view}
               aria-label={title}
               title={title}
-              className={`rounded-md px-2 py-1.5 ${v === 'settings' ? 'text-lg leading-none' : 'flex-1 text-sm'} ${v === view ? 'bg-gray-900 text-white' : 'hover:bg-gray-100'}`}
+              className={`rounded-sm px-2 py-1.5 ${v === 'settings' ? 'flex items-center' : 'smallcaps flex-1'} ${v === view ? 'bg-gray-900 text-white' : 'bg-gray-900/5 hover:bg-mint hover:text-ink'}`}
             >
-              {label}
+              {v === 'settings' ? <Icon name="settings" scale={1} /> : label}
             </button>
           ))}
         </nav>
@@ -262,28 +266,29 @@ export default function App() {
             type="search"
             placeholder="In allen Unterlagen suchen"
             aria-label="In allen Unterlagen suchen"
-            className="w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-2 focus:outline-blue-500"
+            className="w-full rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-sm placeholder:text-gray-500 focus:outline-2 focus:outline-blue-600"
           />
         </form>
-        <button
-          onClick={() => setView('inbox')}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault()
-            filesFromDrop(e.dataTransfer).then(toInbox)
-          }}
-          aria-current={view === 'inbox'}
-          className={`mx-2 mb-3 flex items-center gap-2 rounded-md px-3 py-2 text-left ${view === 'inbox' ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}
-        >
-          <span aria-hidden>📥</span> Eingang
-          {inboxCount > 0 && <span className="ml-auto rounded-full bg-blue-600 px-2 text-xs font-medium text-white">{inboxCount}</span>}
-        </button>
-        <button onClick={() => setView('notebooks')} aria-current={view === 'notebooks'}
-          className={`mx-2 mb-3 rounded-md px-3 py-2 text-left ${view === 'notebooks' ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-gray-100'}`}>
-          <span aria-hidden>📓</span> Notebooks
-        </button>
+        <div className="mx-3 mb-6 border-t border-dotted border-gray-400">
+          <button
+            onClick={() => setView('inbox')}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              filesFromDrop(e.dataTransfer).then(toInbox)
+            }}
+            aria-current={view === 'inbox'}
+            className={row(view === 'inbox')}
+          >
+            <Icon name="inbox" /> Eingang
+            {inboxCount > 0 && <span className="ml-auto rounded-sm bg-blue-600 px-1.5 py-0.5 font-mono text-[11px] leading-none text-white">{inboxCount}</span>}
+          </button>
+          <button onClick={() => setView('notebooks')} aria-current={view === 'notebooks'} className={row(view === 'notebooks')}>
+            <Icon name="notebook" /> Notebooks
+          </button>
+        </div>
         <div data-tour="modules" className="flex min-h-0 flex-1 flex-col">
-          <h2 className="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">Module</h2>
+          <h2 className="smallcaps mx-3 border-b border-gray-900 pb-1.5 text-gray-600">Module</h2>
           <nav
             aria-label="Module"
             onDragOver={(e) => {
@@ -292,17 +297,17 @@ export default function App() {
             }}
             onDragLeave={() => setDropTarget(false)}
             onDrop={dropOnModules}
-            className={`min-h-0 flex-1 overflow-auto rounded-md px-2 ${dropTarget ? 'bg-blue-50 ring-2 ring-blue-400' : ''}`}
+            className={`mx-3 min-h-0 flex-1 overflow-auto ${dropTarget ? 'bg-blue-50 ring-2 ring-blue-400' : ''}`}
           >
             {(view === 'chat' || view === 'learn') && moduleButton(null, 'Alle Module')}
             {modules.map((m) => moduleButton(m.id, m.name))}
-            <p className="px-3 py-2 text-xs text-gray-500">Tipp: Einen Ordner aus dem Finder hierher ziehen, dann wird er ein neues Modul. Einzelne Dateien landen im Eingang.</p>
+            <p className="px-2 py-3 text-xs text-gray-500">Tipp: Einen Ordner aus dem Finder hierher ziehen, dann wird er ein neues Modul. Einzelne Dateien landen im Eingang.</p>
           </nav>
-          <button onClick={newModule} className="mx-3 mt-2 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700">
+          <button onClick={newModule} className="mx-3 mt-2 rounded-full border border-gray-900 px-3 py-1.5 text-sm font-medium hover:border-ink hover:bg-mint hover:text-ink">
             + Neues Modul
           </button>
         </div>
-        <p role="status" className="px-5 py-3 text-sm text-gray-600">
+        <p role="status" className="smallcaps px-5 py-3 text-gray-600">
           {working > 0
             ? `Lese Dateien ein … noch ${working}`
             : counts.error
@@ -315,8 +320,8 @@ export default function App() {
 
       <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' || view === 'notebooks' ? 'overflow-hidden' : 'overflow-auto'}`}>
         {settings?.remote_warning && (
-          <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
-            ⚠️ {settings.remote_warning}
+          <div role="alert" className="mb-4 flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+            <Icon name="warning" className="mt-0.5" /> {settings.remote_warning}
           </div>
         )}
         {status?.problem && (
@@ -391,14 +396,14 @@ export default function App() {
           )}
           {view === 'learn' && (
             <>
-              <nav aria-label="Lernen" className="mx-auto mb-6 flex w-fit gap-1 rounded-lg bg-gray-200 p-1">
+              <nav aria-label="Lernen" className="mx-auto mb-6 flex w-fit gap-0.5">
                 {LEARN_TABS.map(([t, label]) => (
                   <button
                     key={t}
                     data-tour={`tab-${t}`}
                     onClick={() => setLearnTab(t)}
                     aria-current={t === learnTab}
-                    className={`rounded-md px-4 py-1.5 ${t === learnTab ? 'bg-white font-medium shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+                    className={`smallcaps rounded-sm px-4 py-2 ${t === learnTab ? 'bg-gray-900 text-white' : 'bg-gray-900/5 hover:bg-mint hover:text-ink'}`}
                   >
                     {label}
                   </button>

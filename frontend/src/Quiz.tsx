@@ -123,7 +123,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-baseline gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">Frag mich ab</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">Frag mich ab</h2>
         {answered > 0 && (
           <p className="text-sm text-gray-600">
             {stats.richtig} richtig{stats.teilweise ? ` · ${stats.teilweise} teilweise` : ''} · {stats.falsch} falsch
@@ -135,13 +135,13 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
           Félix stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
           Antwort stimmt.
         </p>
-        <div role="group" aria-label="Art der Fragen" className="flex gap-1 rounded-lg bg-gray-200 p-1 text-sm">
+        <div role="group" aria-label="Art der Fragen" className="flex gap-0.5">
           {MODES.map(([on, label]) => (
             <button
               key={label}
               onClick={() => setChoice(on)}
               aria-pressed={on === choice}
-              className={`rounded-md px-3 py-1 ${on === choice ? 'bg-white font-medium shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              className={`smallcaps rounded-sm px-3 py-1.5 ${on === choice ? 'bg-gray-900 text-white' : 'bg-gray-900/5 hover:bg-mint hover:text-ink'}`}
             >
               {label}
             </button>
@@ -179,7 +179,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                       onClick={() => pick(i)}
                       className={`flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors focus:outline-2 focus:outline-blue-500 ${OPTION[state]}`}
                     >
-                      <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current text-sm font-semibold">
+                      <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-sm border border-current font-mono text-xs">
                         {state === 'right' ? '✓' : state === 'wrong' ? '✕' : 'ABCD'[i]}
                       </span>
                       <span><Rich text={option} /></span>
@@ -230,7 +230,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                 <button
                   type="submit"
                   disabled={grading || !answer.trim()}
-                  className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   Antwort prüfen
                 </button>
@@ -265,7 +265,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
                 <button className={button} onClick={() => setSaveCard(true)}>
                   Als Karteikarte speichern
                 </button>
-                <button autoFocus className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700" onClick={showNext}>
+                <button autoFocus className="rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700" onClick={showNext}>
                   Nächste Frage
                 </button>
               </div>

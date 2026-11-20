@@ -120,7 +120,7 @@ function SummaryDraft({ draft, onClose, onSaved }: { draft: { id: string; text: 
         {error && <p role="alert" className="text-red-700">{error}</p>}
         <div className="flex justify-end gap-3">
           <button type="button" disabled={busy} onClick={close}>Schließen</button>
-          <button type="submit" disabled={busy || !title.trim() || !text.trim()} className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">{busy ? 'Speichert …' : 'Als Notiz speichern'}</button>
+          <button type="submit" disabled={busy || !title.trim() || !text.trim()} className="rounded-full bg-blue-600 px-4 py-2 text-white disabled:opacity-50">{busy ? 'Speichert …' : 'Als Notiz speichern'}</button>
         </div>
       </form>
     </dialog>

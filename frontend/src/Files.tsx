@@ -5,7 +5,7 @@ import { DRAG_TYPE, FolderTree, type Actions } from './FolderTree'
 import { Summaries } from './Summaries'
 
 export const button =
-  'rounded-md border border-gray-300 bg-white px-3 py-1.5 hover:bg-gray-100 focus-within:outline-2 focus-within:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white'
+  'rounded-sm bg-gray-900/5 px-3 py-1.5 hover:bg-mint hover:text-ink focus-within:outline-2 focus-within:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-gray-900/5 disabled:hover:text-inherit'
 
 function group<T extends { name: string }, K>(items: T[], key: (t: T) => K) {
   const map = new Map<K, T[]>()
@@ -170,7 +170,7 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
   return (
     <div className="min-h-full" onDragOver={(e) => e.preventDefault()} onDrop={(e) => actions.drop(module.id, e)}>
       <header className="mb-6 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">{module.name}</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">{module.name}</h2>
         <button className={button} onClick={startNotes}>
           Mitschreiben
         </button>

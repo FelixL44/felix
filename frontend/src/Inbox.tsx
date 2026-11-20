@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { api, byName, filesFromDrop, filesFromInput, folderPaths, send, track, type FileItem, type Tree, type Upload } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
+import { Icon } from './Icon'
 
 type Props = {
   tree: Tree
@@ -69,9 +70,9 @@ export function Inbox({ tree, run, upload, openFile }: Props) {
       }}
     >
       <header className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">Eingang</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">Eingang</h2>
         {sortable.length > 1 && (
-          <button onClick={sortAll} className="rounded-md bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700">
+          <button onClick={sortAll} className="rounded-full bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700">
             Alle wie vorgeschlagen einsortieren
           </button>
         )}
@@ -94,8 +95,8 @@ export function Inbox({ tree, run, upload, openFile }: Props) {
             const reading = f.status === 'pending' || f.status === 'processing'
             return (
               <li key={f.id} className="rounded-lg border border-gray-200 bg-white px-4 py-3">
-                <button onClick={() => openFile(f)} className="block max-w-full truncate text-left font-medium hover:underline">
-                  📄 {f.name}
+                <button onClick={() => openFile(f)} className="flex max-w-full items-center gap-2 truncate text-left font-medium hover:underline">
+                  <Icon name="file" /> {f.name}
                 </button>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {reading ? (
@@ -103,7 +104,7 @@ export function Inbox({ tree, run, upload, openFile }: Props) {
                   ) : s ? (
                     <>
                       <span className="text-sm text-gray-600">Gehört wohl zu</span>
-                      <button onClick={() => sort(f, s[0])} className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
+                      <button onClick={() => sort(f, s[0])} className="rounded-full bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
                         {where(s[0])}
                       </button>
                       {s[1] !== undefined && (

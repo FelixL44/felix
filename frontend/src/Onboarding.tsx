@@ -12,7 +12,7 @@ type Props = {
   onClose: () => void
 }
 
-const primary = 'rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50'
+const primary = 'rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50'
 const quiet = 'rounded-md px-3 py-2 text-gray-600 hover:bg-gray-100'
 
 /** Félix als Memoji (public/felix): happy = Begrüßung, idea = Tipp, wink = locker, party = geschafft. */
@@ -52,7 +52,7 @@ function Hello({ settings, onSaved, next }: { settings: Settings; onSaved: (s: S
   return (
     <Modal label="Begrüßung">
       <Felix mood="happy" className="mx-auto -mt-24 h-36" />
-      <h2 className="mt-3 text-center text-2xl font-semibold">Hallo! Ich bin Félix.</h2>
+      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Hallo! Ich bin Félix.</h2>
       <p className="mt-3 text-center text-gray-700">
         Ich helfe dir, deine Unterlagen zu ordnen und mit ihnen zu lernen. Alles, was du mir gibst, bleibt auf deinem Laptop.
       </p>
@@ -97,7 +97,7 @@ export function StatsInfo() {
         <ul className="list-disc space-y-1 pl-5 text-gray-700">
           <li>welche Bereiche du wie oft nutzt</li>
           <li>Wartezeiten und Fehler, nur als Zahl oder Code</li>
-          <li>👍/👎 zu Antworten und deine Antworten auf meine Rückfragen</li>
+          <li>Daumen hoch/runter zu Antworten und deine Antworten auf meine Rückfragen</li>
           <li>Laptop: System, Arbeitsspeicher, welche Modelle</li>
         </ul>
       </div>
@@ -128,7 +128,7 @@ function Consent({ name, onSaved, next }: { name: string; onSaved: (s: Settings)
   return (
     <Modal label="Nutzungsstatistik">
       <Felix mood="idea" className="mx-auto -mt-24 h-36" />
-      <h2 className="mt-3 text-center text-2xl font-semibold">Darf ich anonym mitzählen?</h2>
+      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Darf ich anonym mitzählen?</h2>
       <p className="mt-3 text-gray-700">
         {name ? `${name}, ich` : 'Ich'} möchte besser werden. Dafür würde ich einmal am Tag eine anonyme Statistik verschicken, an PostHog
         (Server in der EU). Deine Unterlagen verlassen deinen Laptop nie.
@@ -194,7 +194,7 @@ function Setup({ name, next, skip }: { name: string; next: () => void; skip: () 
   return (
     <Modal label="Einrichtung">
       <Felix mood={ready ? 'party' : setup.ollama ? 'idea' : 'wink'} className="mx-auto -mt-24 h-36" />
-      <h2 className="mt-3 text-center text-2xl font-semibold">{ready ? 'Alles bereit!' : 'Kurz einrichten'}</h2>
+      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">{ready ? 'Alles bereit!' : 'Kurz einrichten'}</h2>
       <p className="mt-3 text-gray-700">{say}</p>
 
       <ul className="mt-5 space-y-3">

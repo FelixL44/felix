@@ -76,7 +76,7 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">Karteikarten{moduleName ? ` – ${moduleName}` : ''}</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">Karteikarten{moduleName ? ` – ${moduleName}` : ''}</h2>
         <button className={button} disabled={moduleId === null} title={moduleId === null ? 'Erst links ein Modul wählen' : undefined} onClick={() => setEditing('new')}>
           Neue Karte
         </button>
@@ -269,7 +269,7 @@ function Learn({ name, cards, reload, act, openSource, onRoundDone }: { name: st
           {stats.known} gut, {stats.weak} weniger gut{stats.removed ? `, ${stats.removed} verworfen` : ''}. Beim nächsten Mal kommen die
           schwierigen Karten zuerst.
         </p>
-        <button className="rounded-md bg-blue-600 px-5 py-2 font-medium text-white hover:bg-blue-700" onClick={() => reload().then(start)}>
+        <button className="rounded-full bg-blue-600 px-5 py-2 font-medium text-white hover:bg-blue-700" onClick={() => reload().then(start)}>
           Noch eine Runde
         </button>
       </div>
@@ -277,9 +277,13 @@ function Learn({ name, cards, reload, act, openSource, onRoundDone }: { name: st
 
   return (
     <div>
-      <p className="mb-2 text-sm text-gray-500">
-        Karte {index + 1} von {queue.length}
-        {card.level === 0 ? ' · noch unsicher' : ''}
+      <p className="smallcaps mb-2 flex items-center gap-3 text-gray-600">
+        <span>Karte {index + 1} von {queue.length}{card.level === 0 ? ' · noch unsicher' : ''}</span>
+        {/* Lernstufe 0–4 als Segmentbalken */}
+        <span className="ml-auto flex items-center gap-1" title={`Stufe ${card.level} von 4`}>
+          Stufe {card.level}/4
+          {[1, 2, 3, 4].map((n) => <span key={n} aria-hidden className={`size-2 ${n <= card.level ? 'bg-blue-600' : 'bg-gray-900/15'}`} />)}
+        </span>
       </p>
       {/* Umdrehen in 3D: Vorder- und Rückseite liegen in derselben Rasterzelle, die Karte ist so hoch wie die längere Seite.
           key: eine neue Karte beginnt vorne, ohne sichtbar zurückzudrehen (sonst blitzte ihre Antwort auf) */}
@@ -334,7 +338,7 @@ const face = 'col-start-1 row-start-1 min-h-56 rounded-xl border border-gray-200
 
 /** Tastenkürzel neben einem Knopf oder Hinweis. */
 const Key = ({ children }: { children: React.ReactNode }) => (
-  <kbd className="ml-1 rounded border border-current px-1.5 py-px font-sans text-xs opacity-70">{children}</kbd>
+  <kbd className="ml-1 rounded-sm border border-dotted border-current px-1.5 py-px font-mono text-[11px] uppercase opacity-80">{children}</kbd>
 )
 
 function CardRow({ card, openSource, children }: { card: Card; openSource: (s: CardSource) => void; children: React.ReactNode }) {
@@ -412,7 +416,7 @@ export function CardEditor({
           <button type="button" onClick={onClose} className="rounded-md px-4 py-2 hover:bg-gray-100">
             Abbrechen
           </button>
-          <button type="submit" className="rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">
+          <button type="submit" className="rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">
             Speichern
           </button>
         </div>

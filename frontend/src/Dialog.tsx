@@ -59,7 +59,7 @@ function DialogView({ title, message, input, options, confirm = 'OK', danger, on
           <button
             type="submit"
             autoFocus={input === undefined && !options}
-            className={`rounded-md px-4 py-2 font-medium text-white ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+            className={`rounded-full px-4 py-2 font-medium text-white ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
           >
             {confirm}
           </button>

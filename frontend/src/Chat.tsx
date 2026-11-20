@@ -3,6 +3,7 @@ import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type C
 import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
+import { Icon } from './Icon'
 import { Felix } from './Onboarding'
 
 type Props = {
@@ -181,7 +182,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
   return (
     <div className="flex h-full min-h-0 gap-6">
       {notebookId === null && <aside className="flex w-60 shrink-0 flex-col">
-        <button disabled={busy} onClick={newChat} className="mb-3 rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+        <button disabled={busy} onClick={newChat} className="mb-3 rounded-full bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
           + Neuer Chat
         </button>
         <nav aria-label="Chats" className="min-h-0 flex-1 overflow-auto">
@@ -291,7 +292,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
           )}
           {messages.map((m, i) =>
             m.role === 'user' ? (
-              <div key={i} className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-2xl bg-blue-600 px-4 py-2.5 text-white">
+              <div key={i} className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-lg bg-blue-600 px-4 py-2.5 text-white">
                 {m.content}
               </div>
             ) : (
@@ -362,7 +363,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
             placeholder="Frage eingeben … (Enter sendet, Umschalt+Enter für neue Zeile)"
             className="min-w-0 flex-1 resize-none rounded-md border border-gray-300 px-3 py-2 focus:outline-2 focus:outline-blue-500"
           />
-          <button type="submit" disabled={busy || !input.trim() || (chatId === null && selectedFiles?.length === 0)} className="rounded-md bg-blue-600 px-5 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+          <button type="submit" disabled={busy || !input.trim() || (chatId === null && selectedFiles?.length === 0)} className="self-end rounded-full bg-blue-600 px-5 py-2.5 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
             Senden
           </button>
         </form>
@@ -390,27 +391,27 @@ function Answer({ message, canRate, onSource, onSaveCard, onSaveNote, savingNote
   const others = sources.filter((s) => !cited.includes(s))
   const sourceButton = (s: Source) => (
     <li key={s.n}>
-      <Peekable source={s} onClick={() => onSource(s)} className="text-left text-blue-700 hover:underline">
-        [{s.n}] {s.label}
+      <Peekable source={s} onClick={() => onSource(s)} className="flex w-full items-baseline gap-2 border-b border-dotted border-gray-400 py-1.5 text-left hover:text-blue-700">
+        <span className="tag text-blue-700">{s.n}</span> {s.label}
       </Peekable>
     </li>
   )
   if (!message.content && !message.error && sources.length)
     // Noch kein Wort vom Modell (auf älteren Laptops Minuten): die gefundenen Stellen schon zum Lesen anbieten
     return (
-      <div className="max-w-[90%] rounded-xl border border-gray-200 bg-gray-50 p-4">
-        <p className="mb-3 text-sm font-medium text-gray-600">Diese Stellen habe ich gefunden. Du kannst schon reinlesen:</p>
-        <ul className="space-y-2">
+      <div className="max-w-[90%]">
+        <p className="smallcaps border-b border-gray-900 pb-1.5 text-gray-600">Diese Stellen habe ich gefunden. Du kannst schon reinlesen:</p>
+        <ul>
           {sources.map((s) => (
             <li key={s.n}>
               <button
                 onClick={() => onSource(s)}
-                className="block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-left hover:border-blue-400 focus:outline-2 focus:outline-blue-500"
+                className="block w-full border-b border-dotted border-gray-400 px-1 py-2.5 text-left hover:bg-gray-900/5 focus:outline-2 focus:outline-blue-600"
               >
-                <span className="text-sm font-medium text-blue-700">
-                  [{s.n}] {s.label}
+                <span className="flex items-baseline gap-2 text-sm font-medium">
+                  <span className="tag text-blue-700">{s.n}</span> {s.label}
                 </span>
-                <span className="mt-0.5 line-clamp-2 text-sm text-gray-600">{s.text.replace(/\s+/g, ' ')}</span>
+                <span className="mt-1 line-clamp-2 text-sm text-gray-600">{s.text.replace(/\s+/g, ' ')}</span>
               </button>
             </li>
           ))}
@@ -425,8 +426,8 @@ function Answer({ message, canRate, onSource, onSaveCard, onSaveNote, savingNote
           cite={(n, key) => {
             const source = sources.find((s) => s.n === n)
             return source ? (
-              <Peekable key={key} source={source} onClick={() => onSource(source)} className="mx-0.5 align-super text-xs font-semibold text-blue-700 hover:underline">
-                [{n}]
+              <Peekable key={key} source={source} onClick={() => onSource(source)} className="tag mx-0.5 align-[1px] text-blue-700 hover:bg-mint hover:text-ink">
+                {n}
               </Peekable>
             ) : null
           }}
@@ -434,16 +435,19 @@ function Answer({ message, canRate, onSource, onSaveCard, onSaveNote, savingNote
       </div>
       {message.error && <p className="mt-2 text-red-700">Die Antwort wurde abgebrochen: {message.error}</p>}
       {cited.length > 0 && (
-        <ul className="mt-3 space-y-0.5 border-l-2 border-gray-200 pl-3 text-sm">{cited.map(sourceButton)}</ul>
+        <>
+          <p className="smallcaps mt-4 border-b border-gray-900 pb-1.5 text-gray-600">Quellen</p>
+          <ul className="text-sm">{cited.map(sourceButton)}</ul>
+        </>
       )}
       {onSaveCard && message.content && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
           {canRate && !message.error && <Rating />}
           <CopyButton text={[message.content, cited.length ? `Quellen:\n${cited.map((s) => `[${s.n}] ${s.label}`).join('\n')}` : ''].filter(Boolean).join('\n\n')} />
-          <button onClick={onSaveCard} className="text-gray-500 hover:text-blue-700 hover:underline">
+          <button onClick={onSaveCard} className={action}>
             Als Karteikarte speichern
           </button>
-          {onSaveNote && <button disabled={savingNote} onClick={onSaveNote} className="text-gray-500 hover:text-blue-700 hover:underline disabled:opacity-50">
+          {onSaveNote && <button disabled={savingNote} onClick={onSaveNote} className={`${action} disabled:opacity-50`}>
             Als Notiz speichern
           </button>}
         </div>
@@ -477,11 +481,14 @@ function CopyButton({ text }: { text: string }) {
     setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <button onClick={copy} className="text-gray-500 hover:text-blue-700 hover:underline">
+    <button onClick={copy} className={action}>
       {copied ? 'Kopiert ✓' : 'Kopieren'}
     </button>
   )
 }
+
+// Kleine Aktionen unter einer Antwort (Kopieren, Als Karte/Notiz speichern)
+const action = 'smallcaps text-gray-600 hover:text-blue-700'
 
 const REASONS: [string, string][] = [
   ['falsch', 'Falsch'],
@@ -498,28 +505,28 @@ function Rating() {
     track('answer_rated', { bewertung, grund })
     setState('done')
   }
-  if (state === 'done') return <span className="text-gray-500">Danke!</span>
+  if (state === 'done') return <span className="smallcaps text-gray-600">Danke!</span>
   if (state === 'down')
     return (
-      <span className="flex flex-wrap items-center gap-1.5">
+      <span className="flex flex-wrap items-center gap-1.5 text-sm">
         <span className="text-gray-600">Was war nicht gut?</span>
         {REASONS.map(([value, label]) => (
-          <button key={value} onClick={() => rate('down', value)} className="rounded-full border border-gray-300 px-2.5 py-0.5 hover:bg-gray-100">
+          <button key={value} onClick={() => rate('down', value)} className="tag px-2 py-1 text-gray-700 hover:bg-mint hover:text-ink">
             {label}
           </button>
         ))}
-        <button onClick={() => rate('down')} className="text-gray-500 hover:underline">
+        <button onClick={() => rate('down')} className={action}>
           überspringen
         </button>
       </span>
     )
   return (
     <span className="flex items-center gap-1">
-      <button onClick={() => rate('up')} aria-label="Gute Antwort" title="Gute Antwort" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
-        👍
+      <button onClick={() => rate('up')} aria-label="Gute Antwort" title="Gute Antwort" className="rounded-sm p-1.5 text-gray-600 hover:bg-mint hover:text-ink">
+        <Icon name="thumbUp" />
       </button>
-      <button onClick={() => setState('down')} aria-label="Keine gute Antwort" title="Keine gute Antwort" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
-        👎
+      <button onClick={() => setState('down')} aria-label="Keine gute Antwort" title="Keine gute Antwort" className="rounded-sm p-1.5 text-gray-600 hover:bg-mint hover:text-ink">
+        <Icon name="thumbDown" />
       </button>
     </span>
   )

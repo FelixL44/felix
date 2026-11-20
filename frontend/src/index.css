@@ -1,27 +1,107 @@
 @import "tailwindcss";
 
+/* Félix-Design nach stripe.dev: neutrales Grau (#eaeaea / #1e1e1e), fast eckige Formen, flache Flächen,
+   Félix-Violett statt Blau, Mint (#00F5D4) als einziger greller Akzent (nur als Fläche, nie als Schrift auf Hell).
+   Die Komponenten benutzen weiter blue-/gray-Klassen; hier ändern sich nur die Werte dahinter. */
+@theme {
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --radius: 2px;
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+
+  /* Blöcke flach mit Haarlinie statt weichem Schatten; Dialoge behalten ihren Schatten */
+  --shadow-sm: 0 0 0 1px color-mix(in srgb, var(--color-gray-900) 14%, transparent);
+
+  --color-ink: #1e1e1e;
+  --color-mint: #00f5d4;
+
+  --color-white: #f7f7f7;
+  --color-gray-50: #eaeaea;
+  --color-gray-100: #dfdfdf;
+  --color-gray-200: #d0d0d0;
+  --color-gray-300: #b3b3b3;
+  --color-gray-400: #8d8d8d;
+  --color-gray-500: #636363;
+  --color-gray-600: #4d4d4d;
+  --color-gray-700: #363636;
+  --color-gray-800: #282828;
+  --color-gray-900: #1e1e1e;
+  --color-gray-950: #141414;
+
+  /* „blue“ ist Félix-Violett (#7845CC = 600) */
+  --color-blue-50: #f3eefb;
+  --color-blue-100: #e6dcf7;
+  --color-blue-200: #cfbbf0;
+  --color-blue-300: #b497e6;
+  --color-blue-400: #9a72db;
+  --color-blue-500: #8858d3;
+  --color-blue-600: #7845cc;
+  --color-blue-700: #6537b0;
+  --color-blue-800: #4f2b8a;
+  --color-blue-900: #3b2166;
+  --color-blue-950: #24133f;
+}
+
+/* Kleine Beschriftung in Mono-Großbuchstaben (Bereichsnamen, Abschnittstitel, Status) */
+@utility smallcaps {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Schlagwort mit gepunktetem Rahmen (Belege [n], Dateistatus, Gründe) */
+@utility tag {
+  display: inline-block;
+  border: 1px dotted currentColor;
+  border-radius: 3px;
+  padding: 2px 5px 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Radio, Checkbox, Schieberegler in Félix-Violett statt System-Blau */
+:root {
+  accent-color: var(--color-blue-600);
+}
+
+::selection {
+  background: var(--color-mint);
+  color: var(--color-ink);
+}
+
 /* Dunkelmodus: dieselben Klassen, nur die Farbtöne der Palette getauscht (hell ↔ dunkel).
    data-theme setzt index.html vor dem ersten Bild nach dem System und App.tsx nach der Wahl in den Einstellungen.
    Farbige Knöpfe werden heller und bekommen dunkle Schrift (text-white wird dunkel). */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-white: oklch(21% 0.034 264.665);
-  --color-gray-50: oklch(13% 0.028 261.692);
-  --color-gray-100: oklch(27.8% 0.033 256.848);
-  --color-gray-200: oklch(32% 0.034 258);
-  --color-gray-300: oklch(44.6% 0.03 256.802);
-  --color-gray-400: oklch(55.1% 0.027 264.364);
-  --color-gray-500: oklch(70.7% 0.022 261.325);
-  --color-gray-600: oklch(78% 0.016 260);
-  --color-gray-700: oklch(87.2% 0.01 258.338);
-  --color-gray-900: oklch(96.7% 0.003 264.542);
-  --color-blue-50: oklch(28.2% 0.091 267.935);
-  --color-blue-100: oklch(37.9% 0.146 265.522);
-  --color-blue-400: oklch(62.3% 0.214 259.815);
-  --color-blue-500: oklch(70.7% 0.165 254.624);
-  --color-blue-600: oklch(70.7% 0.165 254.624);
-  --color-blue-700: oklch(80.9% 0.105 251.813);
-  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-white: #262626;
+  --color-gray-50: #181818;
+  --color-gray-100: #303030;
+  --color-gray-200: #3a3a3a;
+  --color-gray-300: #505050;
+  --color-gray-400: #6e6e6e;
+  --color-gray-500: #a0a0a0;
+  --color-gray-600: #b8b8b8;
+  --color-gray-700: #d4d4d4;
+  --color-gray-900: #eaeaea;
+  --color-blue-50: #2a2140;
+  --color-blue-100: #3a2d5c;
+  --color-blue-400: #8f6ad6;
+  --color-blue-500: #b49aea;
+  --color-blue-600: #b49aea;
+  --color-blue-700: #c9b5f0;
+  --color-blue-800: #ddd0f6;
   --color-red-50: oklch(25.8% 0.092 26.042);
   --color-red-200: oklch(39.6% 0.141 25.723);
   --color-red-300: oklch(44.4% 0.177 26.899);

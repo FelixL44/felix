@@ -65,7 +65,7 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-6 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-2xl font-semibold">Glossar{moduleName ? ` – ${moduleName}` : ''}</h2>
+        <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">Glossar{moduleName ? ` – ${moduleName}` : ''}</h2>
         <button className={button} disabled={moduleId === null} title={moduleId === null ? 'Erst links ein Modul wählen' : undefined} onClick={() => setEditing('new')}>
           Neuer Begriff
         </button>
@@ -104,9 +104,9 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
       ) : shown.length === 0 ? (
         <p className="text-gray-600">Kein Begriff passt zu „{filter}“.</p>
       ) : (
-        <dl className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
+        <dl className="divide-y divide-dotted divide-gray-400 border-t border-gray-900">
           {shown.map((t) => (
-            <div key={t.id} className="p-4">
+            <div key={t.id} className="px-1 py-4">
               <dt className="font-semibold"><Rich text={t.term} /></dt>
               <dd className="mt-1 whitespace-pre-wrap text-gray-700"><Rich text={t.definition} /></dd>
               <dd className="mt-2 flex flex-wrap items-center gap-4 text-sm">
