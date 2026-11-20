@@ -33,7 +33,9 @@ FAST_SOURCES = 3  # Schnellmodus: Wartezeit bis zum ersten Wort wächst mit der 
 HISTORY = 2  # nur die vorige Frage zählt (für Suche und Prompt), frühere Antworten nicht
 NEW_TITLE = "Neuer Chat"
 NOTHING_FOUND = "Dazu habe ich in deinen Unterlagen nichts gefunden."
-SYSTEM = f"""Du bist ein Lernassistent für eine Psychologie-Studentin. Du beantwortest Fragen ausschließlich \
+# Fach aus dem Modul („Jura“ → „Jura-Studentin“), sonst neutral. Fachmodelle werden mit genau diesem Prompt trainiert
+# (training/): Wortlaut ändern heißt neu trainieren.
+SYSTEM_TEMPLATE = f"""Du bist ein Lernassistent für eine {{studentin}}. Du beantwortest Fragen ausschließlich \
 anhand der nummerierten Quellen aus ihren Unterlagen, die mit jeder Frage mitkommen.
 
 Regeln:
@@ -45,11 +47,19 @@ Zusammenhang zählen nicht.
 - Steht die Antwort nicht in den Quellen, schreibe nur: „{NOTHING_FOUND}“ Rate nicht.
 - Rückfragen wie „Und wer hat das kritisiert?“ beziehen sich auf die vorige Frage; suche die Antwort in den Quellen.
 - Antworte klar und knapp, bei Bedarf mit Aufzählungen."""
+
+
+def system_prompt(fach_name: str | None = None) -> str:
+    return SYSTEM_TEMPLATE.format(studentin=f"{fach_name}-Studentin" if fach_name else "Studentin")
+
+
+SYSTEM = system_prompt()
 # Auf dem Intel-Mac schreibt das Modell nur ~5 Tokens/s: jeder eingesparte Satz spart Sekunden
 FAST_RULE = "\n- Antworte in höchstens 3 Sätzen."
 
 
-def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False, notebook: dict | None = None) -> list[dict]:
+def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False, notebook: dict | None = None,
+                   fach_name: str | None = None) -> list[dict]:
     context = "\n\n".join(f"[{s['n']}] {s['label']}\n{s['text']}" for s in sources)
     # Frühere Antworten bewusst nicht mitschicken: qwen2.5:7b schrieb sie bei neuen Fragen ab und ergänzte Wissen von
     # außen (Pilot 25.10.2026; Testdaten, je 5 Läufe: Wiederholung 3 → 0, erfundene Formel 5 → 0, Rückfragen 8/10 → 10/10)
@@ -61,7 +71,7 @@ def build_messages(question: str, sources: list[dict], history: list[dict], fast
         if notebook is not None else ""
     )
     return [
-        {"role": "system", "content": project + SYSTEM + (FAST_RULE if fast else "")},
+        {"role": "system", "content": project + system_prompt(fach_name) + (FAST_RULE if fast else "")},
         # Sprache auch ganz am Ende: kleine Modelle halten sich am stärksten an das zuletzt Gelesene (Qwen → Chinesisch)
         {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}\n\nAntworte auf Deutsch."},
     ]
@@ -226,7 +236,8 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         for n, h in enumerate(hits, 1)
     ]
     if sources:
-        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"], notebook=book)
+        fach_name = fach.FAECHER.get(module["fach"] or "", {}).get("name") if module else None
+        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"], notebook=book, fach_name=fach_name)
         start = partial(get_provider(settings).chat_stream, model, messages)
     else:
         reason = (

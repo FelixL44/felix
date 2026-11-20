@@ -98,3 +98,13 @@ def test_fach_model_is_used_only_when_installed(monkeypatch):
     monkeypatch.setattr(fach.Ollama, "list_models", lambda self: ["qwen2.5:7b"])
     assert fach.model("jura", settings) is None and fach.model(None, settings) is None
     assert fach.model("jura", {**settings, "provider": "openai"}) is None
+
+
+def test_system_prompt_names_the_subject_of_the_module():
+    """Fachmodelle werden mit genau diesem Prompt trainiert; ohne Fach bleibt er neutral."""
+    from studirag.chat import NOTHING_FOUND, build_messages
+
+    jura = build_messages("Frage?", [{"n": 1, "label": "Kaufrecht.md", "text": "§ 433"}], [], fach_name="Jura")[0]["content"]
+    plain = build_messages("Frage?", [{"n": 1, "label": "x", "text": "y"}], [])[0]["content"]
+    assert jura.startswith("Du bist ein Lernassistent für eine Jura-Studentin.") and NOTHING_FOUND in jura
+    assert plain.startswith("Du bist ein Lernassistent für eine Studentin.") and "Psychologie" not in plain
