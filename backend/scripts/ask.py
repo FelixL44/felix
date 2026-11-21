@@ -7,6 +7,9 @@ Aufruf: App starten (uv run studirag), dann in einem zweiten Terminal (aus backe
 import argparse
 import json
 import os
+from pathlib import Path
+
+from studirag.session import session_file
 
 import httpx
 
@@ -20,11 +23,13 @@ def main() -> None:
     parser.add_argument("--modul", help="nur in diesem Modul suchen")
     args = parser.parse_args()
 
+    data_dir = Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG")
+    HEADERS["X-Felix-Token"] = session_file(data_dir, int(os.environ.get("STUDIRAG_PORT", 8765))).read_text()
     if args.modell:
         httpx.put(f"{API}/settings", json={"chat_model": args.modell}, headers=HEADERS).raise_for_status()
     folder_id = None
     if args.modul:
-        modules = [f for f in httpx.get(f"{API}/tree").json()["folders"] if f["parent_id"] is None]
+        modules = [f for f in httpx.get(f"{API}/tree", headers=HEADERS).json()["folders"] if f["parent_id"] is None]
         folder_id = next((m["id"] for m in modules if m["name"] == args.modul), None)
         if folder_id is None:
             raise SystemExit(f"Modul „{args.modul}“ gibt es nicht. Vorhanden: {', '.join(m['name'] for m in modules)}")

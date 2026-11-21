@@ -1,4 +1,5 @@
 import argparse
+import hmac
 import os
 import sys
 import threading
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import cards, chat, glossary, jobs, notebooks, onboarding, quiz, settings, summaries, youtube
+from . import session
 from .api import router
 from .db import connect, migrate
 from .indexing import Indexer, setup_models
@@ -38,6 +40,15 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.job_stop.clear()
+        default_dir = Path.home() / "StudiRAG"
+        if os.name == "posix" and data_dir == default_dir:
+            # Nur den Félix-eigenen Ordner ändern, nie einen frei gewählten Elternordner.
+            data_dir.mkdir(mode=0o700, exist_ok=True)
+            fd = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fchmod(fd, 0o700)
+            finally:
+                os.close(fd)
         internal.mkdir(parents=True, exist_ok=True)
         app.state.index = Index(internal / "index")
         conn = connect(app.state.db_path)
@@ -70,6 +81,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         if start_worker:
             indexer.start()
             app.state.sender.start()  # sendet nur mit Zustimmung
+        session.publish(session.session_file(data_dir, PORT), app.state.session_token)
         yield
         jobs.stop(app)
         indexer.stop()
@@ -77,6 +89,9 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         app.state.track.end_session()
 
     app = FastAPI(title="Félix.", lifespan=lifespan)
+    app.state.session_token = session.new_secret()
+    scope = session.new_secret()
+    browser_cookie = session.new_secret()
     app.state.modules_dir = data_dir / "Module"
     app.state.db_path = internal / "studirag.db"
     app.state.cache_dir = internal / "cache"  # Docling-Ergebnisse je Datei-Hash
@@ -106,13 +121,39 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
 
     @app.middleware("http")
     async def require_app_header(request: Request, call_next):
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Anfrage abgelehnt."}, status_code=403)
+        path = request.url.path
+        supplied = request.headers.get("x-felix-token", "")
+        authenticated = hmac.compare_digest(supplied.encode(), app.state.session_token.encode())
+        if path == "/api/session" and request.method == "POST" and authenticated:
+            response = JSONResponse({"scope": scope}, headers={"Cache-Control": "no-store"})
+            response.set_cookie("felix", browser_cookie, path=f"/api/{scope}/", httponly=True, samesite="strict")
+            return response
+        if path.startswith(f"/api/{scope}/"):
+            cookie = request.cookies.get("felix", "")
+            if not hmac.compare_digest(cookie.encode(), browser_cookie.encode()):
+                return JSONResponse({"detail": "Félix bitte erneut öffnen."}, status_code=401)
+            request.scope["path"] = "/api/" + path[len(f"/api/{scope}/"):]
+            request.scope["raw_path"] = request.scope["path"].encode()
+        elif (path == "/api" or path.startswith("/api/")) and not authenticated:
+            return JSONResponse({"detail": "Félix bitte über den Starter öffnen."}, status_code=401)
         # Fremde Webseiten können per Formular an 127.0.0.1 posten, aber keine eigenen Header setzen (CSRF)
         if request.method not in ("GET", "HEAD") and request.headers.get("x-studirag") != "1":
             return JSONResponse({"detail": "Anfrage abgelehnt."}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        return response
 
     # Nur unser eigener Hostname: verhindert DNS-Rebinding von fremden Webseiten
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.get("/session-proof/{challenge}", include_in_schema=False)
+    def session_proof(challenge: str):
+        return session.proof(app.state.session_token, challenge)
 
     app.include_router(router)
     app.include_router(settings.router)
@@ -141,22 +182,29 @@ def run() -> None:
         return
 
     url = f"http://{HOST}:{PORT}"
-    if _already_running(url):  # zweiter Doppelklick: nur Fenster bzw. Browser öffnen
+    token = _running_session(url)
+    if token:
+        url += "#felix=" + token
+    if token:  # zweiter Doppelklick: nur Fenster bzw. Browser öffnen
         if args.window:
             _open_window(url)
         elif not args.no_open:
             webbrowser.open(url)
         return
 
-    server = uvicorn.Server(uvicorn.Config(create_app(), host=HOST, port=PORT))
+    app = create_app()
+    url += "#felix=" + app.state.session_token
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, access_log=False))
+    listener = server.config.bind_socket()
     # Warten über ein Event statt thread.join(): ein von Ctrl+C unterbrochenes join() markiert in Python 3.12
     # den noch laufenden Thread als beendet, dann stürbe der Server ohne Herunterfahren
     stopped = threading.Event()
 
     def serve():
         try:
-            server.run()
+            server.run(sockets=[listener])
         finally:
+            listener.close()
             stopped.set()
 
     threading.Thread(target=serve, daemon=True).start()
@@ -179,11 +227,17 @@ def run() -> None:
     stopped.wait(15)
 
 
-def _already_running(url: str) -> bool:
+def _running_session(url: str) -> str | None:
+    data_dir = Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG")
     try:
-        return "counts" in httpx.get(f"{url}/api/status", timeout=1).json()
-    except (httpx.HTTPError, ValueError):
-        return False
+        token = session.session_file(data_dir, PORT).read_text()
+        challenge = session.new_secret()
+        reply = httpx.get(f"{url}/session-proof/{challenge}", timeout=1, trust_env=False).json()
+        if isinstance(reply, str) and hmac.compare_digest(reply.encode(), session.proof(token, challenge).encode()):
+            return token
+    except (OSError, httpx.HTTPError, ValueError):
+        pass
+    return None
 
 
 def _open_window(url: str) -> None:

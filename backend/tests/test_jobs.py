@@ -62,7 +62,7 @@ def test_restart_preserves_progress_and_retry_does_not_repeat_completed_batches(
     app = create_app(data_dir, embed=fake_embed, executor=InlineExecutor(), start_worker=False)
     second = TwoBatches(fail=False)
     monkeypatch.setattr(jobs, "get_provider", second)
-    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1"}) as reopened:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Felix-Token": app.state.session_token, "X-Studirag": "1"}) as reopened:
         interrupted = reopened.get(f"/api/jobs/{job['id']}").json()
         assert interrupted["status"] == "interrupted" and interrupted["created"] == 1
         assert reopened.post(f"/api/jobs/{job['id']}/retry").status_code == 200

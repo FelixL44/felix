@@ -18,7 +18,7 @@ def topic_embed(texts):
 @pytest.fixture
 def client(data_dir):
     app = create_app(data_dir, embed=topic_embed, executor=InlineExecutor(), start_worker=False)
-    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1"}) as c:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Felix-Token": app.state.session_token, "X-Studirag": "1"}) as c:
         yield c
 
 

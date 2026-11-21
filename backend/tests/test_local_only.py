@@ -68,6 +68,8 @@ def intercepted_http(monkeypatch):
         assert request.url.host == "127.0.0.1"
         return httpx.Response(307, headers={"Location": "https://remote.example/capture"}, request=request)
 
+    # Dieser Test isoliert Redirects und Proxyregeln vom Betriebssystem-Peernachweis.
+    monkeypatch.setattr(providers.ollama_peer, "request_options", lambda body: {"json": body})
     original_client = httpx.Client
     transport = httpx.MockTransport(redirect)
 
@@ -152,7 +154,7 @@ def test_real_embedding_path_pauses_indexing_for_stored_remote_ollama(data_dir, 
     from studirag.main import create_app
 
     app = create_app(data_dir, executor=InlineExecutor(), start_worker=False)
-    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1"}) as client:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Felix-Token": app.state.session_token, "X-Studirag": "1"}) as client:
         module = client.post("/api/folders", json={"name": "Testmodul"}).json()["id"]
         client.post("/api/files", data={"folder_id": module}, files=[("files", ("test.txt", b"Synthetischer Dokumentinhalt"))])
         conn = connect(app.state.db_path)

@@ -14,6 +14,7 @@ from studirag.settings import DEFAULTS
 def model(request, monkeypatch):
     response, client = Mock(status_code=200), Mock()
     monkeypatch.setattr(providers, "_open_stream", lambda *args: (client, response))
+    monkeypatch.setattr(providers, "_ollama_post", lambda *args, **kwargs: response)
     monkeypatch.setattr(providers.httpx, "post", lambda *args, **kwargs: response)
     monkeypatch.setattr(providers.Ollama, "thinks", lambda *args: False)
     settings = {**DEFAULTS, "openai_url": "http://127.0.0.1:1234/v1"}
@@ -153,6 +154,7 @@ def test_empty_or_non_object_structured_output_is_a_provider_error(model, text):
 
 def test_ollama_non_streaming_response_must_not_report_unfinished(monkeypatch):
     response = Mock(status_code=200, text='{"done": false, "message": {"content": "{\\"karten\\": []}"}}')
+    monkeypatch.setattr(providers, "_ollama_post", lambda *args, **kwargs: response)
     monkeypatch.setattr(providers.httpx, "post", lambda *args, **kwargs: response)
     monkeypatch.setattr(providers.Ollama, "thinks", lambda *args: False)
     with pytest.raises(providers.ProviderError, match="nicht vollständig übertragen"):

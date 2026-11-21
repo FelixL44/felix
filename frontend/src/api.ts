@@ -91,6 +91,17 @@ export type ChatEvent =
 // Der Header beweist dem Backend, dass die Anfrage von der App kommt (CSRF-Schutz)
 const HEADERS = { 'X-Studirag': '1' }
 
+const launch = typeof window === 'undefined' ? null : new URLSearchParams(location.hash.slice(1)).get('felix')
+if (launch) history.replaceState(null, '', location.pathname + location.search)
+let apiRoot = (typeof window !== 'undefined' && sessionStorage.getItem('felix-api')) || '/api'
+const sessionReady = launch ? fetch('/api/session', {
+  method: 'POST', headers: { ...HEADERS, 'X-Felix-Token': launch },
+}).then(async response => {
+  if (!response.ok) throw await errorOf(response)
+  apiRoot = '/api/' + (await response.json()).scope
+  sessionStorage.setItem('felix-api', apiRoot)
+}) : Promise.resolve()
+
 async function errorOf(res: Response) {
   const data = await res.json().catch(() => null)
   return new Error(typeof data?.detail === 'string' ? data.detail : `Fehler ${res.status}`)
@@ -99,7 +110,8 @@ async function errorOf(res: Response) {
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...HEADERS }
   if (typeof init.body === 'string') headers['Content-Type'] = 'application/json'
-  const res = await fetch('/api' + path, { ...init, headers })
+  await sessionReady
+  const res = await fetch(apiRoot + path, { ...init, headers })
   if (!res.ok) throw await errorOf(res)
   return (await res.json()) as T
 }
@@ -113,7 +125,7 @@ export function track(name: string, props: Record<string, string | number | bool
   send('POST', '/events', { name, props }).catch(() => {})
 }
 
-export const rawUrl = (id: number, download = false) => `/api/files/${id}/raw${download ? '?download=1' : ''}`
+export const rawUrl = (id: number, download = false) => `${apiRoot}/files/${id}/raw${download ? '?download=1' : ''}`
 
 export function chatNoteText(title: string, question: string, message: Message): string {
   const sources = message.sources ?? []
@@ -133,7 +145,8 @@ export function chatNoteText(title: string, question: string, message: Message):
 
 /** Antwort im Chat als Strom von Ereignissen (eine JSON-Zeile je Ereignis). */
 export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void) {
-  const res = await fetch(`/api/chats/${chatId}/messages`, {
+  await sessionReady
+  const res = await fetch(`${apiRoot}/chats/${chatId}/messages`, {
     method: 'POST',
     headers: { ...HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ content }),

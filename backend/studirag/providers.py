@@ -11,6 +11,8 @@ from collections.abc import Iterator
 
 import httpx
 
+from . import ollama_peer
+
 TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts kann Minuten dauern
 # Qwen-Modelle rutschen selten ins Chinesische (beim Test 24.10.2026 mitten in einer deutschen Antwort);
 # solche Antworten werden verworfen bzw. neu angefangen, in deutschen und englischen Unterlagen kommt die Schrift nicht vor
@@ -54,15 +56,20 @@ def not_installed(model: str) -> str:
     return f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}"
 
 
+def _ollama_post(url: str, *, json: dict, timeout, trust_env=False, follow_redirects=False):
+    with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
+        return client.post(url, **ollama_peer.request_options(json))
+
+
 def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     try:
         url = local_url(url)
     except ProviderError as e:
         raise EmbedderUnavailable(str(e)) from None
     try:
-        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT, trust_env=False, follow_redirects=False)
+        r = _ollama_post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT, trust_env=False, follow_redirects=False)
     except httpx.TransportError:
-        raise EmbedderUnavailable("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+        raise EmbedderUnavailable("Ollama ist nicht erreichbar oder die Verbindung konnte nicht bestätigt werden. Bitte die Ollama-App starten.") from None
     if r.status_code == 404:
         raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Im Terminal laden mit: ollama pull {model}")
     r.raise_for_status()
@@ -97,7 +104,8 @@ def _open_stream(url: str, body: dict, headers: dict, unreachable: str) -> tuple
     url = local_url(url)
     client = httpx.Client(timeout=TIMEOUT, trust_env=False, follow_redirects=False)
     try:
-        return client, client.send(client.build_request("POST", url, json=body, headers=headers), stream=True)
+        options = ollama_peer.request_options(body) if url.endswith("/api/chat") else {"json": body, "headers": headers}
+        return client, client.send(client.build_request("POST", url, **options), stream=True)
     except httpx.TransportError:
         client.close()
         raise ProviderError(unreachable) from None
@@ -128,7 +136,7 @@ class Ollama:
         try:
             response = httpx.get(f"{self.url}/api/tags", timeout=5, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
-            raise ProviderError("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+            raise ProviderError("Ollama ist nicht erreichbar oder die Verbindung konnte nicht bestätigt werden. Bitte die Ollama-App starten.") from None
         if response.status_code != 200:
             raise ProviderError(f"Ollama meldet einen Fehler (HTTP {response.status_code}).")
         models = response.json()["models"]
@@ -205,7 +213,7 @@ class Ollama:
             "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},
         }
         try:
-            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT, trust_env=False, follow_redirects=False)
+            r = _ollama_post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
             raise ProviderError(f"Ollama ist nicht erreichbar ({self.url}). Bitte die Ollama-App starten.") from None
         if r.status_code == 404:
