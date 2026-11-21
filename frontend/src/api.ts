@@ -95,7 +95,7 @@ const launch = typeof window === 'undefined' ? null : new URLSearchParams(locati
 if (launch) history.replaceState(null, '', location.pathname + location.search)
 let apiRoot = (typeof window !== 'undefined' && sessionStorage.getItem('felix-api')) || '/api'
 const sessionReady = launch ? fetch('/api/session', {
-  method: 'POST', headers: { ...HEADERS, 'X-Felix-Token': launch },
+  method: 'POST', headers: { ...HEADERS, 'X-Felix-Launch': launch }, // Einmal-Code aus der Start-URL
 }).then(async response => {
   if (!response.ok) throw await errorOf(response)
   apiRoot = '/api/' + (await response.json()).scope

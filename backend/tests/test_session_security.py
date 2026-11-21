@@ -20,6 +20,23 @@ def test_browser_session_protects_api_and_raw_files(client):
         assert browser.get(prefix + "/status").status_code == 401
 
 
+def test_launch_code_works_once_and_expires(client, monkeypatch):
+    from studirag import main
+
+    with TestClient(client.app, base_url="http://127.0.0.1") as browser:
+        code = client.app.state.issue_launch()
+        launch = {"X-Felix-Launch": code, "X-Studirag": "1"}
+        response = browser.post("/api/session", headers=launch)
+        assert response.status_code == 200
+        assert browser.get("/api/" + response.json()["scope"] + "/status").status_code == 200
+        assert browser.post("/api/session", headers=launch).status_code == 401  # schon eingelöst
+        assert browser.post("/api/launch", headers={"X-Studirag": "1"}).status_code == 401  # nur mit Sitzungs-Token
+        second = client.post("/api/launch").json()["code"]  # client trägt das Sitzungs-Token (conftest)
+        assert second != code
+        monkeypatch.setattr(main.time, "monotonic", lambda: float("inf"))  # abgelaufen
+        assert browser.post("/api/session", headers={"X-Felix-Launch": second, "X-Studirag": "1"}).status_code == 401
+
+
 def test_document_body_requires_verified_socket(monkeypatch):
     class Stream:
         def get_extra_info(self, name):
