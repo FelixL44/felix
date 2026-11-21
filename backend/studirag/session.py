@@ -6,6 +6,8 @@ import secrets
 import tempfile
 from pathlib import Path
 
+import httpx
+
 
 def session_file(data_dir: Path, port: int) -> Path:
     return data_dir / ".studirag" / f"session-{port}"
@@ -28,3 +30,19 @@ def proof(token: str, challenge: str) -> str:
 
 def new_secret() -> str:
     return secrets.token_hex(32)
+
+
+def running_token(url: str, data_dir: Path, port: int) -> str | None:
+    """Token der laufenden Félix-Instanz, aber nur, wenn sie per Challenge beweist, dass sie ihn kennt.
+
+    Starter und Skripte senden den Token erst danach: ein fremder Prozess auf dem Port bekommt ihn nie.
+    """
+    try:
+        token = session_file(data_dir, port).read_text()
+        challenge = new_secret()
+        reply = httpx.get(f"{url}/session-proof/{challenge}", timeout=1, trust_env=False, follow_redirects=False).json()
+        if isinstance(reply, str) and hmac.compare_digest(reply.encode(), proof(token, challenge).encode()):
+            return token
+    except (OSError, httpx.HTTPError, ValueError):
+        pass
+    return None

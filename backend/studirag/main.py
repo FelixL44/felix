@@ -82,8 +82,16 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         if start_worker:
             indexer.start()
             app.state.sender.start()  # sendet nur mit Zustimmung
-        session.publish(session.session_file(data_dir, PORT), app.state.session_token)
+        session_path = session.session_file(data_dir, PORT)
+        session.publish(session_path, app.state.session_token)
         yield
+        # Ein alter Token darf nach dem Beenden nichts mehr beweisen: wer ihn einmal abgefangen hat, könnte sich
+        # sonst beim nächsten Start als Félix ausgeben. Nur löschen, was noch von dieser Instanz stammt.
+        try:
+            if session_path.read_text() == app.state.session_token:
+                session_path.unlink()
+        except OSError:
+            pass
         jobs.stop(app)
         indexer.stop()
         app.state.sender.stop()
@@ -255,18 +263,15 @@ def run() -> None:
 
 def _launch_code(url: str) -> str | None:
     """Einmal-Code von einer schon laufenden, per Beweis echten Félix-Instanz; None = keine läuft."""
-    data_dir = Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG")
+    token = session.running_token(url, Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG"), PORT)
+    if not token:
+        return None
     try:
-        token = session.session_file(data_dir, PORT).read_text()
-        challenge = session.new_secret()
-        reply = httpx.get(f"{url}/session-proof/{challenge}", timeout=1, trust_env=False).json()
-        if isinstance(reply, str) and hmac.compare_digest(reply.encode(), session.proof(token, challenge).encode()):
-            headers = {"X-Felix-Token": token, "X-Studirag": "1"}
-            code = httpx.post(f"{url}/api/launch", headers=headers, timeout=1, trust_env=False).json()["code"]
-            return code if isinstance(code, str) else None
-    except (OSError, httpx.HTTPError, ValueError, KeyError, TypeError):
-        pass
-    return None
+        headers = {"X-Felix-Token": token, "X-Studirag": "1"}
+        code = httpx.post(f"{url}/api/launch", headers=headers, timeout=1, trust_env=False, follow_redirects=False).json()["code"]
+        return code if isinstance(code, str) else None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _open_window(url: str) -> None:
