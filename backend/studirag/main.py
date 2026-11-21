@@ -93,7 +93,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     app.state.session_token = session.new_secret()
     scope = session.new_secret()
     browser_cookie = session.new_secret()
-    # Einmal-Codes für die Start-URL: die URL ist kurz in der Prozessliste sichtbar (`open …`), der Code danach wertlos
+    # Einmal-Codes für die Start-URL statt des Tokens: landet die URL irgendwo (Verlauf, Logs), ist der Code schon verbraucht
     launch_codes: dict[str, float] = {}
 
     def issue_launch() -> str:
