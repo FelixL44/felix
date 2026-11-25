@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, byName, filesFromDrop, modelLabel, quoteOf, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, modelLabel, quoteOf, roughly, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
 import { Cards } from './Cards'
 import { Chat } from './Chat'
 import { useDialog } from './Dialog'
@@ -210,6 +210,7 @@ export default function App() {
   }
   const counts = status?.counts ?? {}
   const working = (counts.pending ?? 0) + (counts.processing ?? 0)
+  const transcribing = status?.transcribing
   const selected = view === 'search' || view === 'inbox' ? undefined : view === 'chat' || view === 'learn' ? moduleId : fileModule?.id
   // Zeile der Seitenleiste wie die Metadaten-Zeilen auf stripe.dev: gepunktete Trennlinie, aktiv = violetter Balken links
   const row = (active: boolean) =>
@@ -313,14 +314,36 @@ export default function App() {
             + Neues Modul
           </button>
         </div>
+        {transcribing && (
+          <div className="smallcaps px-5 pt-3 text-gray-600" role="status">
+            <span className="block truncate" title={transcribing.name}>
+              Schreibe {transcribing.name} ab
+            </span>
+            <span className="block">
+              {Math.round(transcribing.anteil * 100)} % · {transcribing.rest_s === null ? 'schätze die Dauer …' : `noch etwa ${roughly(transcribing.rest_s)}`}
+            </span>
+            <span
+              className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-200"
+              role="progressbar"
+              aria-label="Transkription"
+              aria-valuenow={Math.round(transcribing.anteil * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <span className="block h-full rounded-full bg-blue-600 transition-all" style={{ width: `${transcribing.anteil * 100}%` }} />
+            </span>
+          </div>
+        )}
         <p role="status" className="smallcaps px-5 py-3 text-gray-600">
-          {working > 0
-            ? `Lese Dateien ein … noch ${working}`
-            : counts.error
-              ? `${counts.error} ${counts.error === 1 ? 'Datei' : 'Dateien'} mit Fehler`
-              : counts.done
-                ? 'Alle Dateien durchsuchbar ✓'
-                : ''}
+          {working > (transcribing ? 1 : 0)
+            ? `Lese Dateien ein … noch ${working - (transcribing ? 1 : 0)}`
+            : transcribing
+              ? ''
+              : counts.error
+                ? `${counts.error} ${counts.error === 1 ? 'Datei' : 'Dateien'} mit Fehler`
+                : counts.done
+                  ? 'Alle Dateien durchsuchbar ✓'
+                  : ''}
         </p>
       </aside>
 

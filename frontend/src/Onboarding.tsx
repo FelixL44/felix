@@ -281,7 +281,7 @@ const STEPS: Step[] = [
     target: 'nav-files',
     mood: 'happy',
     text: () =>
-      'Unter „Dateien“ ordnest du alles in Ordner wie Vorlesungsfolien, Paper und Notizen. Zieh Dateien einfach hinein. Ich lese sie im Hintergrund, unten links siehst du, wie weit ich bin.',
+      'Unter „Dateien“ ordnest du alles in Ordner wie Vorlesungsfolien, Paper und Notizen. Zieh Dateien einfach hinein, auch Vorlesungsaufnahmen: die schreibe ich ab. Ich lese alles im Hintergrund, unten links siehst du, wie weit ich bin.',
   },
   {
     view: 'chat',

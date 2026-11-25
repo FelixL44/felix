@@ -8,6 +8,7 @@ Die Warteschlange ist die Spalte files.status, sie überlebt also Neustarts.
 import logging
 import multiprocessing
 import os
+import re
 import sys
 import threading
 import time
@@ -20,15 +21,21 @@ from pathlib import Path
 from .db import connect
 from .providers import EmbedderUnavailable
 from .search import Index
-from .storage import NotFound, Store, file_sha256
+from .storage import MEDIA, NotFound, Store, file_sha256
 
 log = logging.getLogger("studirag.indexing")
 
 TOKENIZER = "BAAI/bge-m3"  # zählt Tokens so wie das Embedding-Modell
+# Spracherkennung für Aufnahmen. Gemessen 25.11.2026 auf dem M5, nur CPU, int8: 3,1× Echtzeit, 1 GB RAM;
+# „small“ 4× Echtzeit, verhörte aber Namen („Judy Zollemann“ statt Judith Solomon)
+WHISPER = "large-v3-turbo"
+MINUTE = re.compile(r"Zeit (\d+):(\d\d):00")  # Überschrift je Minute im Transkript, wie bei YouTube-Transkripten
 MAX_TOKENS = 500  # Spezifikation: ca. 500–800; 500 und 800 treffen gleich gut, 500 hält Chat-Prompts kürzer
 OVERLAP_CHARS = 300  # Ende des vorigen Chunks, wenn ein langer Abschnitt auf derselben Seite geteilt wird
 EMBED_BATCH = 16
 LEGACY_OFFICE = {".doc", ".ppt", ".xls"}
+# Aufnahmen zuletzt: eine Vorlesung transkribiert auf dem i9 etwa so lange, wie sie dauert; Folien sollen nicht warten
+MEDIA_LAST = "(" + " OR ".join(f"lower(name) LIKE '%{s}'" for s in sorted(MEDIA)) + ")"
 
 
 class IndexingError(Exception):
@@ -80,7 +87,44 @@ def _load_tools():
     return _tools
 
 
-def _convert(converter, path: Path):
+_whisper = None
+
+
+def transcribe(path: Path, progress: Path) -> str:
+    """Aufnahme → Markdown mit einer Überschrift je Minute. Schreibt den erledigten Anteil (0–1) laufend nach progress."""
+    global _whisper
+    if _whisper is None:
+        import psutil
+        from faster_whisper import WhisperModel
+
+        try:  # alle echten Kerne: faster-whisper nimmt sonst nur 4, der i9 hat 8
+            _whisper = WhisperModel(WHISPER, device="cpu", compute_type="int8", cpu_threads=psutil.cpu_count(logical=False) or 4, local_files_only=True)
+        except Exception:
+            log.exception("Spracherkennung nicht ladbar")
+            raise IndexingError("Für Aufnahmen fehlt die Spracherkennung. Bitte die Einrichtung noch einmal ausführen (Einrichten.command).") from None
+    blocks, minute, words = [f"# {path.stem}"], None, []
+    try:
+        # VAD überspringt Pausen; ohne Bezug auf den vorigen Satz verfängt sich Whisper bei langen Aufnahmen nicht in Wiederholungen
+        segments, info = _whisper.transcribe(str(path), vad_filter=True, condition_on_previous_text=False)
+        for seg in segments:
+            if not (text := seg.text.strip()):
+                continue
+            if (current := int(seg.start) // 60) != minute:
+                if words:
+                    blocks.append(" ".join(words))
+                minute, words = current, []
+                blocks.append(f"## Zeit {current // 60:02d}:{current % 60:02d}:00")
+            words.append(text)
+            progress.write_text(f"{min(seg.end / max(info.duration, 1), 1):.3f}")
+    except Exception:
+        log.exception("Transkription von %s fehlgeschlagen", path)
+        raise IndexingError("Die Aufnahme konnte nicht gelesen werden. Vielleicht ist sie beschädigt oder hat keine Tonspur.") from None
+    if not words:
+        raise IndexingError("In der Aufnahme wurde keine Sprache erkannt.")
+    return "\n\n".join([*blocks, " ".join(words)]) + "\n"
+
+
+def _convert(converter, path: Path, progress: Path):
     from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
     from docling.datamodel.base_models import ConversionStatus, DocumentStream
 
@@ -91,7 +135,9 @@ def _convert(converter, path: Path):
             "oder die Datei in Word/PowerPoint/Excel im neuen Format (.docx/.pptx/.xlsx) speichern."
         )
     source: Path | DocumentStream = path
-    if suffix == ".txt":  # Docling kennt kein reines Textformat; Markdown passt
+    if suffix in MEDIA:  # das Transkript wird wie eine Markdown-Datei gelesen und mit ihr gecacht
+        source = DocumentStream(name=path.stem + ".md", stream=BytesIO(transcribe(path, progress).encode()))
+    elif suffix == ".txt":  # Docling kennt kein reines Textformat; Markdown passt
         raw = path.read_bytes()
         try:
             text = raw.decode("utf-8")
@@ -125,8 +171,8 @@ def process_document(path: str, sha: str, cache_dir: str) -> list[dict]:
     if cache.exists():
         doc = DoclingDocument.load_from_json(cache)
     else:
-        doc = _convert(converter, Path(path))
         cache.parent.mkdir(parents=True, exist_ok=True)
+        doc = _convert(converter, Path(path), cache.with_suffix(".progress"))
         part = cache.with_suffix(".part")
         doc.save_as_json(part, image_mode=ImageRefMode.PLACEHOLDER)
         os.replace(part, cache)
@@ -150,6 +196,11 @@ def process_document(path: str, sha: str, cache_dir: str) -> list[dict]:
             body = f"…{_tail(prev[2])}\n{text}"
         chunks.append({"page": page, "heading": " › ".join(headings), "text": "\n".join([*headings, body])})
         prev = (page, headings, text)
+    if Path(path).suffix.lower() in MEDIA:
+        # Aufnahme: „Seite“ = Minute + 1, weil 0 in der Oberfläche als „keine Seite“ gälte (search.label, Viewer)
+        for c in chunks:
+            if m := MINUTE.search(c["heading"]):
+                c["page"] = int(m[1]) * 60 + int(m[2]) + 1
     return chunks
 
 
@@ -181,6 +232,7 @@ class Indexer:
         self.track = track
         self._executor = executor
         self.problem: str | None = None  # globales Hindernis (z. B. Ollama aus), sichtbar über /api/status
+        self.current: dict | None = None  # Aufnahme, die gerade transkribiert wird
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -203,6 +255,19 @@ class Indexer:
 
     def wake(self) -> None:
         self._wake.set()
+
+    def transcription(self) -> dict | None:
+        """Laufende Transkription für /api/status: Datei, erledigter Anteil, geschätzte Restzeit in Sekunden."""
+        current = self.current
+        if current is None:
+            return None
+        try:
+            share = float(current["progress"].read_text())
+        except (OSError, ValueError):  # Kindprozess hat noch nichts geschrieben
+            share = 0.0
+        elapsed = time.monotonic() - current["started"]
+        rest = round(elapsed * (1 - share) / share) if share >= 0.02 else None  # vorher wäre die Schätzung geraten
+        return {"file_id": current["file_id"], "name": current["name"], "anteil": share, "rest_s": rest}
 
     def reindex_all(self) -> None:
         """Nach Wechsel des Embedding-Modells: Index leeren, alles neu einbetten (Docling-Cache spart das Lesen)."""
@@ -229,8 +294,8 @@ class Indexer:
             while not self._stop.is_set():
                 with conn:
                     row = conn.execute(
-                        """UPDATE files SET status = 'processing', error = NULL
-                           WHERE id = (SELECT id FROM files WHERE status = 'pending' ORDER BY id LIMIT 1)
+                        f"""UPDATE files SET status = 'processing', error = NULL
+                           WHERE id = (SELECT id FROM files WHERE status = 'pending' ORDER BY {MEDIA_LAST}, id LIMIT 1)
                            RETURNING id"""
                     ).fetchone()
                 if row is None:
@@ -260,7 +325,14 @@ class Indexer:
             _, path = Store(conn, self.root).file(file_id)
             generation = self.index.generation
             sha = file_sha256(path)
-            chunks = self._pool().submit(process_document, str(path), sha, str(self.cache_dir)).result()
+            progress = self.cache_dir / f"{sha}.progress"
+            if path.suffix.lower() in MEDIA and not (self.cache_dir / f"{sha}.json").exists():
+                self.current = {"file_id": file_id, "name": path.name, "progress": progress, "started": time.monotonic()}
+            try:
+                chunks = self._pool().submit(process_document, str(path), sha, str(self.cache_dir)).result()
+            finally:
+                self.current = None
+                progress.unlink(missing_ok=True)
             if not chunks:
                 raise IndexingError("Kein Text gefunden. Die Datei ist leer oder enthält nur Bilder ohne erkennbaren Text.")
             vectors: list[list[float]] = []
@@ -323,4 +395,8 @@ def setup_models() -> None:
     download_models(progress=True, with_code_formula=False, with_picture_classifier=False, with_rapidocr=sys.platform != "darwin")
     print("Lade den Tokenizer …")
     snapshot_download(TOKENIZER, allow_patterns=["tokenizer*", "sentencepiece*", "special_tokens_map.json", "config.json"])
+    print("Lade die Spracherkennung für Aufnahmen (ca. 1,6 GB) …")
+    from faster_whisper import download_model
+
+    download_model(WHISPER)
     print("Fertig.")

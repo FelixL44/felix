@@ -18,7 +18,7 @@ import pyarrow as pa
 from lancedb.rerankers import RRFReranker
 
 from . import fach as fachpaket
-from .storage import NotFound, Store
+from .storage import MEDIA, NotFound, Store
 
 TABLE = "chunks"
 # Deutsch und Englisch gemischt: kein sprachspezifisches Stemming und keine (englischen) Stoppwörter;
@@ -39,7 +39,6 @@ STOPWORDS = set(
     most much not of on or should than that the their them then there these they this to was were what when where which
     who why will with would you""".split()
 )
-RRF_K = 60  # Standardkonstante der Reciprocal Rank Fusion (wie LanceDBs RRFReranker)
 CANDIDATES = 100  # je Suchart; RRF fusioniert längere Listen besser (gemessen: 20 → 88 %, 50/100 → 93 %)
 
 
@@ -182,31 +181,36 @@ def paragraph_of(heading: str) -> str | None:
 
 
 def with_paragraphs(index: "Index", rows: list[dict], ranked: list[str], file_ids: list[int] | None, k: int) -> list[dict]:
-    """Fusion (RRF) aus hybrider Suche und den Stimmen der Beispielfragen eines Fachpakets.
+    """Feste Plätze: die besten Treffer der hybriden Suche, dahinter die meistgewählten Paragraphen des Fachpakets.
 
-    Je Paragraph zählt die Stimme nur einmal (bester Abschnitt), sonst füllte ein langer Paragraph alle Plätze.
-    Paragraphen mit Stimmen, die die Suche gar nicht fand, kommen mit einem ihrer Abschnitte dazu.
+    Bei k=5 sind es 3 + 2. Gemessen (23.11.2026, FEL-124): Eine gemeinsame Rangliste (RRF) half bei Laienfragen
+    (Top 5: 12 → 19/30), drückte aber Lehrbuchfragen von 39 auf 13/40, weil die Beispielfragen aus einem
+    Anwaltsforum stammen. Mit festen Plätzen: Laienfragen 19/30, Lehrbuchfragen 40/40.
+    Für einen gewählten Paragraphen nimmt Félix seinen besten Abschnitt aus der Suche, sonst den ersten im Modul.
     """
+    votes = max(1, 2 * k // 5)
+    chosen = rows[: k - votes]
+    have = {paragraph_of(r["heading"]) for r in chosen}
+    wanted = [p for p in ranked[: 2 * k] if p not in have]
     found = {paragraph_of(r["heading"]) for r in rows}
-    extra = index.paragraph_chunks(file_ids, [p for p in ranked[: 2 * k] if p not in found])
-    vote = {p: i for i, p in enumerate(ranked, 1)}
-    scored, counted = [], set()
-    for i, row in enumerate(rows + extra, 1):
-        score = 1 / (RRF_K + i) if i <= len(rows) else 0.0
-        p = paragraph_of(row["heading"])
-        if p in vote and p not in counted:
-            counted.add(p)
-            score += 1 / (RRF_K + vote[p])
-        row["_relevance_score"] = score
-        scored.append(row)
-    return sorted(scored, key=lambda r: -r["_relevance_score"])[:k]
+    best = {}
+    for row in rows + index.paragraph_chunks(file_ids, [p for p in wanted if p not in found]):
+        row.setdefault("_relevance_score", 0.0)
+        best.setdefault(paragraph_of(row["heading"]), row)
+    chosen += [best[p] for p in wanted if p in best][:votes]
+    picked = {id(r) for r in chosen}
+    chosen += [r for r in rows if id(r) not in picked][: k - len(chosen)]  # zu wenige Paragraphen im Modul: Suche füllt auf
+    return chosen
 
 
 def label(name: str, page: int | None, heading: str) -> str:
     """„Skript.pdf, S. 4“, „Folien.pptx, Folie 7“, „Notizen.docx, Abschnitt „Power““."""
     if page is None:
         return f"{name}, Abschnitt „{heading.split(' › ')[-1]}“" if heading else name
-    unit = {".pptx": "Folie", ".ppt": "Folie", ".xlsx": "Blatt", ".xls": "Blatt"}.get(Path(name).suffix.lower(), "S.")
+    if Path(name).suffix.lower() in MEDIA:  # Seite = Minute + 1 (indexing.process_document)
+        m = page - 1
+        return f"{name}, ab {m // 60}:{m % 60:02d}:00" if m >= 60 else f"{name}, ab {m}:00"
+    unit ={".pptx": "Folie", ".ppt": "Folie", ".xlsx": "Blatt", ".xls": "Blatt"}.get(Path(name).suffix.lower(), "S.")
     return f"{name}, {unit} {page}"
 
 
@@ -258,6 +262,7 @@ SAMPLE = 20  # Abschnitte je Datei, gleichmäßig verteilt: reicht fürs Thema u
 # weil Mitschriften oft ein Datum im Namen tragen. Der Inhalt taugt dafür nicht: Paper und Folien zum selben Thema
 # sind sich ähnlicher als zwei Paper (gemessen an den Testdaten: 0–2 von 15 richtige Ordner).
 KINDS = [
+    (re.compile(rf"\.({'|'.join(s[1:] for s in MEDIA)})$", re.I), ("aufnahme", "aufzeichnung", "audio", "recording")),
     (re.compile(r"\.pptx?$|^vl\s?\d|vorlesung|folien|slides|lecture", re.I), ("folie", "vorlesung", "slides")),
     (re.compile(r"\.(md|markdown|txt|docx?)$|mitschrift|notiz|tafel", re.I), ("notiz", "mitschrift", "notes")),
     (re.compile(r"(?<!\d)(19|20)\d\d(?!\d)|review|paper|article|journal", re.I), ("paper", "literatur", "artikel", "studie", "text")),

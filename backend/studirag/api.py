@@ -186,6 +186,7 @@ def raw(file_id: int, download: bool = False, s: Store = Depends(store)):
         path,
         filename=row["name"],
         content_disposition_type="attachment" if download else "inline",
+        media_type="audio/mp4" if path.suffix.lower() == ".m4a" else None,  # macOS rät „audio/mp4a-latm“ (kein Containertyp)
         # sandbox: eine hochgeladene HTML-Datei darf kein JavaScript im App-Kontext ausführen
         headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"},
     )
@@ -204,7 +205,8 @@ def status(request: Request, s: Store = Depends(store)):
     """Fortschritt der Indexierung; problem ist ein globales Hindernis wie „Ollama läuft nicht“."""
     counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
     request.app.state.track.last_active = time.time()  # die Oberfläche fragt alle 2 s: so lange ist das Fenster offen
-    return {"counts": counts, "problem": request.app.state.indexer.problem}
+    indexer = request.app.state.indexer
+    return {"counts": counts, "problem": indexer.problem, "transcribing": indexer.transcription()}
 
 
 @router.post("/search")

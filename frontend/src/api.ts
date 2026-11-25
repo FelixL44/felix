@@ -6,7 +6,24 @@ export type FileItem = { id: number; folder_id: number; name: string; size: numb
 export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] } // inbox: Ordner „Eingang“, kein Modul
 export type Kind = 'folder' | 'file'
 export type Upload = { file: File; path: string }
-export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null }
+export type Transcribing = { file_id: number; name: string; anteil: number; rest_s: number | null }
+export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null; transcribing?: Transcribing | null }
+
+/** Vorlesungsaufnahmen (wie storage.MEDIA); ihre „Seite“ ist Minute + 1 */
+export const isMedia = (name: string) => /\.(mp3|m4a|wav|aac|ogg|opus|flac|mp4|m4v|mov|webm|mkv)$/i.test(name)
+export const isVideo = (name: string) => /\.(mp4|m4v|mov|webm|mkv)$/i.test(name)
+/** 750 → „12:30“, 4500 → „1:15:00“ (wie search.label) */
+export const clock = (seconds: number) => {
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = String(Math.floor(seconds % 60)).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}
+/** Restzeit grob: „1 min“, „40 min“, „1 h 20 min“ */
+export const roughly = (seconds: number) => {
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
 export type Settings = {
   provider: 'ollama' | 'openai'
   ollama_url: string

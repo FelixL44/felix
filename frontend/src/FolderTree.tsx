@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
-import { formatSize, rawUrl, type FileItem, type FileStatus, type Folder, type Kind } from './api'
+import { formatSize, isMedia, rawUrl, type FileItem, type FileStatus, type Folder, type Kind } from './api'
 import { Icon } from './Icon'
 
 export const DRAG_TYPE = 'application/x-studirag'
@@ -129,7 +129,11 @@ function FileRow({ file, depth, actions }: { file: FileItem; depth: number; acti
             <span className="block truncate">{file.name}</span>
             {file.error && <span className="block text-sm text-red-700">{file.error}</span>}
           </span>
-          {badge && <span className={`tag mt-[3px] shrink-0 ${badge.className}`}>{badge.text}</span>}
+          {badge && (
+            <span className={`tag mt-[3px] shrink-0 ${badge.className}`}>
+              {file.status === 'processing' && isMedia(file.name) ? 'wird abgeschrieben …' : badge.text}
+            </span>
+          )}
           <span className="ml-auto shrink-0 pl-3 font-mono text-xs text-gray-500">{formatSize(file.size)}</span>
         </button>
         <RowActions>

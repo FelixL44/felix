@@ -1,6 +1,8 @@
 """Warteschlange, Status und Index-Pflege. Docling ist hier durch eine Attrappe ersetzt (schnell)."""
 
 import os
+from pathlib import Path
+from types import SimpleNamespace
 from concurrent.futures.process import BrokenProcessPool
 
 import pytest
@@ -45,7 +47,7 @@ def test_new_files_are_indexed_and_other_formats_marked(client, parsed):
     assert drain(client) == 1
     assert files(client)["notiz.txt"]["status"] == "done"
     assert client.app.state.index.count(txt) == 2
-    assert client.get("/api/status").json() == {"counts": {"done": 1, "unsupported": 1}, "problem": None}
+    assert client.get("/api/status").json() == {"counts": {"done": 1, "unsupported": 1}, "problem": None, "transcribing": None}
 
 
 def test_delete_removes_chunks_also_for_whole_folders(client, parsed):
@@ -171,3 +173,68 @@ def test_restart_resumes_interrupted_files(client, parsed):
     indexer.start()  # setzt hängengebliebene Dateien zurück und arbeitet sie im Hintergrund ab
     indexer.stop()
     assert files(client)["a.txt"]["status"] in ("pending", "done")
+
+
+# --- Vorlesungsaufnahmen ------------------------------------------------------
+
+
+class FakeWhisper:
+    """Wie faster_whisper.WhisperModel: transcribe → (Segmente als Generator, Info mit Dauer)."""
+
+    def __init__(self, segments, duration=150.0):
+        self.segments, self.duration = segments, duration
+
+    def transcribe(self, path, **options):
+        return (SimpleNamespace(start=s, end=e, text=t) for s, e, t in self.segments), SimpleNamespace(duration=self.duration)
+
+
+def test_recording_becomes_markdown_with_a_heading_per_minute(monkeypatch, tmp_path):
+    monkeypatch.setattr(indexing, "_whisper", FakeWhisper([(0, 20, " Guten Morgen."), (30, 50, "Heute: Bindung."), (65, 70, " "), (70, 150, "Cortisol steigt.")]))
+    progress = tmp_path / "x.progress"
+    text = indexing.transcribe(tmp_path / "VL04.m4a", progress)
+    assert text == "# VL04\n\n## Zeit 00:00:00\n\nGuten Morgen. Heute: Bindung.\n\n## Zeit 00:01:00\n\nCortisol steigt.\n"
+    assert progress.read_text() == "1.000"
+
+
+def test_recording_without_speech_or_unreadable_is_an_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(indexing, "_whisper", FakeWhisper([(0, 5, " ")]))
+    with pytest.raises(indexing.IndexingError, match="keine Sprache"):
+        indexing.transcribe(tmp_path / "leer.m4a", tmp_path / "p")
+
+    class Broken:
+        def transcribe(self, path, **options):
+            raise ValueError("kein Audio")
+
+    monkeypatch.setattr(indexing, "_whisper", Broken())
+    with pytest.raises(indexing.IndexingError, match="keine Tonspur"):
+        indexing.transcribe(tmp_path / "kaputt.mp4", tmp_path / "p")
+
+
+def test_recordings_wait_behind_other_files_and_show_progress(client, monkeypatch):
+    order, seen = [], []
+
+    def fake(path, sha, cache_dir):
+        order.append(Path(path).name)
+        if path.endswith(".m4a"):
+            Path(cache_dir).mkdir(parents=True, exist_ok=True)
+            (Path(cache_dir) / f"{sha}.progress").write_text("0.5")
+            seen.append(client.get("/api/status").json()["transcribing"])
+        return [{"page": 1, "heading": "Zeit 00:00:00", "text": "x"}]
+
+    monkeypatch.setattr(indexing, "process_document", fake)
+    module_with_files(client, "VL04.m4a", "folien.pdf")
+    assert files(client)["VL04.m4a"]["status"] == "pending"
+    drain(client)
+    assert order == ["folien.pdf", "VL04.m4a"]  # Folien warten nicht auf die lange Transkription
+    (status,) = seen
+    assert status["name"] == "VL04.m4a" and status["anteil"] == 0.5 and status["rest_s"] >= 0
+    assert client.get("/api/status").json()["transcribing"] is None
+    assert not list(client.app.state.cache_dir.glob("*.progress"))
+
+
+def test_recording_labels_show_the_time():
+    from studirag.search import label
+
+    assert label("VL04.m4a", 1, "Zeit 00:00:00") == "VL04.m4a, ab 0:00"
+    assert label("VL04.m4a", 13, "Zeit 00:12:00") == "VL04.m4a, ab 12:00"
+    assert label("VL04.mp4", 76, "Zeit 01:15:00") == "VL04.mp4, ab 1:15:00"

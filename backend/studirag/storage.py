@@ -18,13 +18,15 @@ from send2trash import send2trash
 
 trash = send2trash  # in Tests ersetzt, damit der echte Papierkorb sauber bleibt
 
-DEFAULT_FOLDERS = ("Vorlesungsfolien", "Paper", "Notizen")
+DEFAULT_FOLDERS = ("Vorlesungsfolien", "Vorlesungsaufnahmen", "Paper", "Notizen")
 INBOX = "Eingang"  # lose Dateien, bis sie einsortiert sind; liegt auf der Platte wie ein Modul neben den anderen
 FORBIDDEN = set('/\\:*?"<>|')  # auch Windows-verbotene Zeichen, damit der Ordner portabel bleibt
+# Aufnahmen (auch Videos der Vorlesung): beim Einlesen lokal transkribiert (indexing.transcribe)
+MEDIA = {".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus", ".flac", ".mp4", ".m4v", ".mov", ".webm", ".mkv"}
 # .doc/.ppt/.xls wandelt Docling selbst per LibreOffice um, falls installiert
 SEARCHABLE = {
     ".pdf", ".docx", ".pptx", ".xlsx", ".doc", ".ppt", ".xls",
-    ".html", ".htm", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg",
+    ".html", ".htm", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", *MEDIA,
 }  # fmt: skip
 EDITABLE = {".md", ".markdown", ".txt"}  # in Félix bearbeitbar (Mitschreiben)
 
