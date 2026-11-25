@@ -154,6 +154,9 @@ MIGRATIONS = [
     """
     ALTER TABLE folders ADD COLUMN fach TEXT;  -- nur Module: Fachpaket (fach.FAECHER, z. B. jura)
     """,
+    """
+    ALTER TABLE files ADD COLUMN transcribe_with TEXT;  -- 'groq': Aufnahme auf ihren ausdrücklichen Wunsch über Groq abschreiben
+    """,
 ]
 
 

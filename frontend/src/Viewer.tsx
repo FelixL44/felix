@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, rawUrl, unescape } from './api'
+import { api, clock, isMedia, isVideo, rawUrl, unescape } from './api'
 
 const IMAGE = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']
 const TEXT = ['txt', 'md', 'csv', 'json']
@@ -58,7 +58,7 @@ export function Viewer({ file, page, quote, onClose }: Shown & { onClose: () => 
             {page ? (
               <span className="text-gray-500">
                 {' '}
-                · {unitOf(file.name)} {page}
+                · {isMedia(file.name) ? `ab ${clock((page - 1) * 60)}` : `${unitOf(file.name)} ${page}`}
               </span>
             ) : null}
           </h2>
@@ -84,11 +84,13 @@ export function FileView({ file, page, quote }: Shown) {
   const unit = unitOf(file.name)
   const [text, setText] = useState<string | null>(null)
   const [pages, setPages] = useState<Page[] | string | null>(null) // string = Meldung, warum es keine Ansicht gibt
+  const media = isMedia(file.name)
 
   useEffect(() => {
     if (TEXT.includes(ext)) fetch(rawUrl(file.id)).then((r) => r.text()).then(setText)
-    if (OFFICE.includes(ext)) api<Page[]>(`/files/${file.id}/pages`).then(setPages).catch((e) => setPages(e.message))
-  }, [file.id, ext])
+    // Aufnahmen: das Transkript ist der gelesene Text
+    if (OFFICE.includes(ext) || media) api<Page[]>(`/files/${file.id}/pages`).then(setPages).catch((e) => setPages(e.message))
+  }, [file.id, ext, media])
   // Zur markierten Fundstelle scrollen (zuerst auf der richtigen Seite), sonst an den Anfang der Seite
   useEffect(() => {
     const marked = document.querySelector(`#seite-${page} [data-mark]`) ?? document.querySelector('[data-mark]')
@@ -102,7 +104,43 @@ export function FileView({ file, page, quote }: Shown) {
     </a>
   )
   let body
-  if (ext === 'pdf') {
+  if (media) {
+    const seek = (seconds: number) => {
+      const player = document.querySelector<HTMLMediaElement>('[data-aufnahme]')
+      if (!player) return
+      player.currentTime = seconds
+      player.play().catch(() => {}) // Browser kann Abspielen verweigern; die Position stimmt trotzdem
+    }
+    // #t= startet an der Fundstelle (Media Fragments, Safari und Chrome)
+    const src = `${rawUrl(file.id)}${page ? `#t=${(page - 1) * 60}` : ''}`
+    const Player = isVideo(file.name) ? 'video' : 'audio'
+    body = (
+      <div className="h-full w-full overflow-auto p-6">
+        <Player data-aufnahme src={src} controls preload="metadata" className={Player === 'video' ? 'mb-4 max-h-[50vh] w-full bg-black' : 'mb-4 w-full'} />
+        {typeof pages === 'string' || pages === null ? (
+          <p className="text-gray-600">{pages ?? 'Lädt …'}</p>
+        ) : (
+          <>
+            <p className="mb-4 text-sm text-gray-500">Automatisch abgeschrieben, Namen und Zahlen bitte in der Aufnahme nachhören. Ein Klick auf eine Zeit spielt ab dort.</p>
+            <pre className="whitespace-pre-wrap rounded-lg bg-white p-5 font-sans leading-relaxed shadow-sm">
+              {pages.flatMap((p) =>
+                p.text.split('\n').map((line, i) => {
+                  const at = unescape(line).match(/^#+\s+Zeit (\d+):(\d\d):00/)
+                  if (!at) return <span key={i}>{readable(line, quote)}</span>
+                  const seconds = +at[1] * 3600 + +at[2] * 60
+                  return (
+                    <button key={i} onClick={() => seek(seconds)} className="tag mt-2 hover:bg-mint hover:text-ink">
+                      {clock(seconds)}
+                    </button>
+                  )
+                }),
+              )}
+            </pre>
+          </>
+        )}
+      </div>
+    )
+  } else if (ext === 'pdf') {
     // Eigener pdf.js-Viewer statt Browser-Viewer: springt auch in Safari zur richtigen Seite und markiert die Fundstelle
     const find = quote ? `&search=${encodeURIComponent(quote)}&phrase=true` : ''
     const src = `/pdfjs/web/viewer.html?file=${encodeURIComponent(rawUrl(file.id))}#page=${page ?? 1}${find}`

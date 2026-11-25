@@ -10,11 +10,22 @@ import pytest
 from PIL import Image
 
 import make_testdata
-from studirag.indexing import models_dir
+from studirag.indexing import WHISPER, models_dir
+
+
+def _whisper_ready() -> bool:
+    from faster_whisper import download_model
+
+    try:
+        download_model(WHISPER, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.skipif(not models_dir().exists(), reason="Lesemodelle fehlen: uv run studirag --setup"),
+    pytest.mark.skipif(not models_dir().exists() or not _whisper_ready(), reason="Lese-/Sprachmodelle fehlen: uv run studirag --setup"),
 ]
 
 
@@ -63,6 +74,8 @@ def test_all_formats_are_indexed_with_pages(indexed):
         ("Festinger_Dissonanz.html", "1 Dollar", None),
         ("Mitschrift_Zimbardo.txt", "Maslach", None),
     ]
+    if sys.platform == "darwin":  # Aufnahme erzeugt make_testdata nur mit der macOS-Sprachausgabe; „Seite“ = Minute + 1
+        expected += [("VL04_Fremde_Situation.m4a", "26 Familien", 1), ("VL04_Fremde_Situation.m4a", "Transmissionslücke", 2)]
     for name, phrase, page in expected:
         assert chunk_with(rows, files, name, phrase)[0] == page, (name, phrase)
 

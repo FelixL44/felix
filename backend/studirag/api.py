@@ -7,12 +7,12 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import fach
+from . import fach, groq
 from .db import connect
 from .indexing import document_pages
 from .search import search as hybrid_search
 from .search import suggest
-from .storage import INBOX, Conflict, Store, UserError, status_for
+from .storage import INBOX, MEDIA, Conflict, Store, UserError, status_for
 
 router = APIRouter(prefix="/api")
 
@@ -169,6 +169,29 @@ def retry(file_id: int, request: Request, s: Store = Depends(store)):
     return {"ok": True}
 
 
+class TranscriptionIn(BaseModel):
+    groq: bool
+
+
+@router.put("/files/{file_id}/transcription")
+def transcription(file_id: int, body: TranscriptionIn, request: Request, s: Store = Depends(store)):
+    """Aufnahme lokal (Standard) oder auf ihren ausdrücklichen Wunsch über Groq abschreiben; nur solange sie wartet."""
+    row, path = s.file(file_id)
+    if path.suffix.lower() not in MEDIA:
+        raise UserError("Nur Aufnahmen werden abgeschrieben.")
+    if body.groq and not groq.api_key(s.conn):
+        raise UserError("Bitte zuerst unter Einstellungen → Aufnahmen einen Groq-Schlüssel eintragen.")
+    with s.conn:  # nur wartende oder fehlgeschlagene: was schon läuft, läuft weiter wie gewählt
+        changed = s.conn.execute(
+            "UPDATE files SET transcribe_with = ?, status = 'pending', error = NULL WHERE id = ? AND status IN ('pending', 'error')",
+            ("groq" if body.groq else None, file_id),
+        ).rowcount
+    if not changed:
+        raise Conflict("Die Aufnahme wird schon abgeschrieben oder ist fertig.")
+    request.app.state.indexer.wake()
+    return {"ok": True}
+
+
 @router.get("/files/{file_id}/pages")
 def pages(file_id: int, request: Request, s: Store = Depends(store)):
     """Gelesener Text je Seite/Folie, für die Ansicht von Dateien, die der Browser nicht anzeigen kann."""
@@ -186,6 +209,7 @@ def raw(file_id: int, download: bool = False, s: Store = Depends(store)):
         path,
         filename=row["name"],
         content_disposition_type="attachment" if download else "inline",
+        media_type="audio/mp4" if path.suffix.lower() == ".m4a" else None,  # macOS rät „audio/mp4a-latm“ (kein Containertyp)
         # sandbox: eine hochgeladene HTML-Datei darf kein JavaScript im App-Kontext ausführen
         headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"},
     )
@@ -204,7 +228,8 @@ def status(request: Request, s: Store = Depends(store)):
     """Fortschritt der Indexierung; problem ist ein globales Hindernis wie „Ollama läuft nicht“."""
     counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
     request.app.state.track.last_active = time.time()  # die Oberfläche fragt alle 2 s: so lange ist das Fenster offen
-    return {"counts": counts, "problem": request.app.state.indexer.problem}
+    indexer = request.app.state.indexer
+    return {"counts": counts, "problem": indexer.problem, "transcribing": indexer.transcription()}
 
 
 @router.post("/search")

@@ -5,6 +5,7 @@ Die Ordner unter testdata/ lassen sich als ganze Module in die App ziehen. Jede 
 eindeutige Fakten, damit questions.json prüfen kann, ob die Suche die richtige Stelle findet.
 """
 
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -185,6 +186,25 @@ Thibault Le Texier (2019) zeigte anhand von Archivmaterial, dass die Wärter Anw
 (Demand-Effekte). Die BBC Prison Study von Reicher und Haslam (2006) kam zu anderen Ergebnissen.
 """
 
+# Vorlesungsaufnahme: bewusst vor allem Dinge, die nicht auf den Folien (VL03_Bindung.pptx) stehen
+AUFNAHME = """Guten Morgen zusammen. Heute geht es noch einmal um die Fremde Situation. Das steht nicht alles auf den Folien,
+also schreiben Sie bitte mit.
+In der Baltimore-Studie wurden sechsundzwanzig Familien das ganze erste Lebensjahr hindurch zu Hause beobachtet, insgesamt
+etwa zweiundsiebzig Stunden pro Familie. Das ist prüfungsrelevant: Die Feinfühligkeit der Mutter im ersten Jahr sagte die
+spätere Bindungsqualität in der Fremden Situation vorher.
+Unsicher-vermeidende Kinder ignorieren die Mutter bei der Rückkehr. Interessant ist, dass ihr Cortisolspiegel trotzdem
+steigt, und zwar oft stärker als bei sicher gebundenen Kindern. Sie sind also gestresst, zeigen es aber nicht.
+Desorganisierte Kinder erstarren zum Beispiel mitten in der Bewegung oder laufen auf die Mutter zu und drehen dann ab.
+Häufig findet man das bei Kindern, deren Eltern selbst ein unverarbeitetes Trauma haben.
+Für die Klausur merken Sie sich bitte: Bindungsqualität ist kein Temperamentsmerkmal des Kindes. Dasselbe Kind kann zur
+Mutter sicher und zum Vater unsicher gebunden sein.
+Zum Schluss noch die Weitergabe über Generationen. Mit dem Adult Attachment Interview erfasst man die
+Bindungsrepräsentation der Eltern. In der Metaanalyse von van IJzendoorn aus dem Jahr neunzehnhundertfünfundneunzig
+stimmte sie in rund fünfundsiebzig Prozent der Fälle mit der Bindung des Kindes überein. Wie diese Weitergabe genau
+funktioniert, ist bis heute nicht geklärt, man spricht von der Transmissionslücke.
+Nächste Woche geht es um Bindung im Erwachsenenalter. Bis dann!
+"""
+
 TAFELBILD = [
     "Bystander-Effekt",
     "Darley & Latané (1968)",
@@ -280,9 +300,17 @@ def xlsx(path: Path) -> None:
     wb.save(path)
 
 
+def recording(path: Path, text: str) -> None:
+    """Vorlesungsaufnahme per macOS-Sprachausgabe (Stimme Anna); anderswo wird die eingecheckte Datei behalten."""
+    if sys.platform != "darwin":
+        print(f"Übersprungen (nur macOS): {path.name}")
+        return
+    subprocess.run(["say", "-v", "Anna", "-r", "160", "-o", str(path), "--data-format=aac", " ".join(text.split())], check=True)
+
+
 def build(out: Path) -> None:
     ent, stat, soz = out / "Entwicklungspsychologie", out / "Statistik II", out / "Sozialpsychologie"
-    for d in [ent / "Vorlesungsfolien", ent / "Paper", ent / "Notizen", stat / "Vorlesungsfolien", stat / "Notizen",
+    for d in [ent / "Vorlesungsfolien", ent / "Vorlesungsaufnahmen", ent / "Paper", ent / "Notizen", stat / "Vorlesungsfolien", stat / "Notizen",
               stat / "Paper", soz / "Paper", soz / "Notizen"]:
         d.mkdir(parents=True, exist_ok=True)
 
@@ -290,6 +318,7 @@ def build(out: Path) -> None:
          BINDUNG_SLIDES)
     text_pdf(ent / "Paper/Skript_Piaget.pdf", PIAGET)
     (ent / "Notizen/Wygotski.md").write_text(WYGOTSKI_MD, encoding="utf-8")
+    recording(ent / "Vorlesungsaufnahmen/VL04_Fremde_Situation.m4a", AUFNAHME)
 
     scan_pdf(stat / "Vorlesungsfolien/VL05_Varianzanalyse_Scan.pdf", ANOVA_SCAN)
     docx(stat / "Notizen/Effektstaerken.docx", "Effektstärken: Lernzettel", EFFEKT_DOCX)

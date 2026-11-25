@@ -28,6 +28,7 @@ def test_new_module_gets_default_folders(client, data_dir):
     mid = new_module(client)
     assert {f["name"] for f in tree(client)["folders"] if f["parent_id"] == mid} == {
         "Vorlesungsfolien",
+        "Vorlesungsaufnahmen",
         "Paper",
         "Notizen",
     }
@@ -150,7 +151,7 @@ def test_rescan_picks_up_changes_made_outside_the_app(client, data_dir):
     assert client.post("/api/rescan").status_code == 200
     t = tree(client)
     assert child(client, mid, "Paper") == paper  # IDs bleiben stabil
-    assert {f["name"] for f in t["folders"]} == {"Statistik II", "Vorlesungsfolien", "Paper", "Extern", "Tief"}
+    assert {f["name"] for f in t["folders"]} == {"Statistik II", "Vorlesungsfolien", "Vorlesungsaufnahmen", "Paper", "Extern", "Tief"}
     assert {f["name"] for f in t["files"]} == {"bleibt.txt", "neu.txt"}
 
 
