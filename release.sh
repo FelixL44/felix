@@ -11,7 +11,8 @@ mkdir -p "$STAGE"
 rsync -a \
   --exclude=.DS_Store --exclude=/.git --exclude=/.gitignore --exclude=__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache \
   --exclude=/backend/.venv --exclude=/backend/tests --exclude=/testdata --exclude=/release --exclude=/release.sh \
-  --exclude=/CLAUDE.md --include=/frontend/ --include='/frontend/dist/***' --exclude='/frontend/*' \
+  --exclude=.env --exclude=/CLAUDE.md --exclude=/AGENTS.md --exclude=/.archify --exclude='/*PLAN*.md' --exclude='/GIT_PR_*' \
+  --exclude='/PR_DESCRIPTION_*' --exclude=/REVIEW_PROMPT.md --include=/frontend/ --include='/frontend/dist/***' --exclude='/frontend/*' \
   ./ "$STAGE/"
 # ohne AppleDouble-Dateien (._*), damit das ZIP auch unter Windows sauber entpackt
 ditto -c -k --norsrc --noextattr --keepParent "$STAGE" "$ZIP"
