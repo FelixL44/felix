@@ -72,7 +72,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       <h2 className="text-3xl font-light tracking-[-0.04em]">Einstellungen</h2>
 
       <Section title="Sprachmodell">
-        <p className="text-gray-600">Bitte im Modell-Server ein lokal ausgeführtes Modell wählen, kein Cloud-Modell.</p>
+        <p className="text-gray-600">Félix nutzt nur Modelle, die auf diesem Rechner laufen. Cloud-Modelle aus Ollama erscheinen hier nicht und werden abgelehnt.</p>
         <fieldset className="space-y-2">
           <legend className="mb-1 font-medium">Wo läuft das Modell?</legend>
           <Radio checked={form.provider === 'ollama'} onChange={() => set({ provider: 'ollama' })}>

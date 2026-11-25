@@ -28,9 +28,17 @@ type TreeProps = {
   depth?: number
 }
 
+/** Was gerade in der Ablage gezogen wird. Nur im Speicher: Drag-Daten kann auch eine fremde Webseite setzen. */
+export let dragged: { kind: Kind; id: number } | null = null
+
 const startDrag = (kind: Kind, id: number) => (e: DragEvent) => {
   e.stopPropagation()
-  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind, id }))
+  dragged = { kind, id }
+  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind, id })) // nur damit jeder Browser das Ziehen startet; gelesen wird es nicht
+}
+
+export const endDrag = () => {
+  dragged = null
 }
 
 export function FolderTree(p: TreeProps) {
@@ -57,6 +65,7 @@ function FolderRow({ folder, depth, ...p }: TreeProps & { folder: Folder; depth:
       <div
         draggable
         onDragStart={startDrag('folder', folder.id)}
+        onDragEnd={endDrag}
         onDragOver={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -108,6 +117,7 @@ function FileRow({ file, depth, actions }: { file: FileItem; depth: number; acti
       <div
         draggable
         onDragStart={startDrag('file', file.id)}
+        onDragEnd={endDrag}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => actions.drop(file.folder_id, e)}
         className="group relative flex items-center rounded-md pr-2 hover:bg-gray-100"

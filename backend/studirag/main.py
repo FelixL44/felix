@@ -1,4 +1,5 @@
 import argparse
+import hmac
 import os
 import sys
 import threading
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import cards, chat, glossary, jobs, notebooks, onboarding, quiz, settings, summaries, youtube
+from . import session
 from .api import router
 from .db import connect, migrate
 from .indexing import Indexer, setup_models
@@ -24,6 +26,7 @@ from .storage import INBOX, Store, UserError
 from .telemetry import Sender, Tracker, close_open_sessions, error_code, system_info
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("STUDIRAG_PORT", 8765))
+LAUNCH_TTL = 120  # Sekunden, bis das Fenster/der Browser den Einmal-Code der Start-URL eingelöst haben muss
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
@@ -38,6 +41,15 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.job_stop.clear()
+        default_dir = Path.home() / "StudiRAG"
+        if os.name == "posix" and data_dir == default_dir:
+            # Nur den Félix-eigenen Ordner ändern, nie einen frei gewählten Elternordner.
+            data_dir.mkdir(mode=0o700, exist_ok=True)
+            fd = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fchmod(fd, 0o700)
+            finally:
+                os.close(fd)
         internal.mkdir(parents=True, exist_ok=True)
         app.state.index = Index(internal / "index")
         conn = connect(app.state.db_path)
@@ -70,13 +82,44 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         if start_worker:
             indexer.start()
             app.state.sender.start()  # sendet nur mit Zustimmung
+        session_path = session.session_file(data_dir, PORT)
+        session.publish(session_path, app.state.session_token)
         yield
+        # Ein alter Token darf nach dem Beenden nichts mehr beweisen: wer ihn einmal abgefangen hat, könnte sich
+        # sonst beim nächsten Start als Félix ausgeben. Nur löschen, was noch von dieser Instanz stammt.
+        try:
+            if session_path.read_text() == app.state.session_token:
+                session_path.unlink()
+        except OSError:
+            pass
         jobs.stop(app)
         indexer.stop()
         app.state.sender.stop()
         app.state.track.end_session()
 
     app = FastAPI(title="Félix.", lifespan=lifespan)
+    app.state.session_token = session.new_secret()
+    scope = session.new_secret()
+    browser_cookie = session.new_secret()
+    # Einmal-Codes für die Start-URL statt des Tokens: landet die URL irgendwo (Verlauf, Logs), ist der Code schon verbraucht
+    launch_codes: dict[str, float] = {}
+
+    def issue_launch() -> str:
+        code = session.new_secret()
+        launch_codes[code] = time.monotonic() + LAUNCH_TTL
+        return code
+
+    def take_launch(code: str) -> bool:
+        now = time.monotonic()
+        for known, expires in list(launch_codes.items()):
+            if expires < now:
+                launch_codes.pop(known, None)
+            elif hmac.compare_digest(code.encode(), known.encode()):
+                launch_codes.pop(known, None)
+                return True
+        return False
+
+    app.state.issue_launch = issue_launch
     app.state.modules_dir = data_dir / "Module"
     app.state.db_path = internal / "studirag.db"
     app.state.cache_dir = internal / "cache"  # Docling-Ergebnisse je Datei-Hash
@@ -106,13 +149,46 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
 
     @app.middleware("http")
     async def require_app_header(request: Request, call_next):
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Anfrage abgelehnt."}, status_code=403)
+        path = request.url.path
+        supplied = request.headers.get("x-felix-token", "")
+        authenticated = hmac.compare_digest(supplied.encode(), app.state.session_token.encode())
+        if path == "/api/session" and request.method == "POST" and (
+            authenticated or take_launch(request.headers.get("x-felix-launch", ""))
+        ):
+            response = JSONResponse({"scope": scope}, headers={"Cache-Control": "no-store"})
+            response.set_cookie("felix", browser_cookie, path=f"/api/{scope}/", httponly=True, samesite="strict")
+            return response
+        if path.startswith(f"/api/{scope}/"):
+            cookie = request.cookies.get("felix", "")
+            if not hmac.compare_digest(cookie.encode(), browser_cookie.encode()):
+                return JSONResponse({"detail": "Félix bitte erneut öffnen."}, status_code=401)
+            request.scope["path"] = "/api/" + path[len(f"/api/{scope}/"):]
+            request.scope["raw_path"] = request.scope["path"].encode()
+        elif (path == "/api" or path.startswith("/api/")) and not authenticated:
+            return JSONResponse({"detail": "Félix bitte über den Starter öffnen."}, status_code=401)
         # Fremde Webseiten können per Formular an 127.0.0.1 posten, aber keine eigenen Header setzen (CSRF)
         if request.method not in ("GET", "HEAD") and request.headers.get("x-studirag") != "1":
             return JSONResponse({"detail": "Anfrage abgelehnt."}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        return response
 
     # Nur unser eigener Hostname: verhindert DNS-Rebinding von fremden Webseiten
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.get("/session-proof/{challenge}", include_in_schema=False)
+    def session_proof(challenge: str):
+        return session.proof(app.state.session_token, challenge)
+
+    @app.post("/api/launch", include_in_schema=False)
+    def launch():
+        """Neuer Einmal-Code für einen zweiten Start; die Middleware verlangt dafür das Sitzungs-Token."""
+        return {"code": issue_launch()}
 
     app.include_router(router)
     app.include_router(settings.router)
@@ -141,22 +217,28 @@ def run() -> None:
         return
 
     url = f"http://{HOST}:{PORT}"
-    if _already_running(url):  # zweiter Doppelklick: nur Fenster bzw. Browser öffnen
+    code = _launch_code(url)
+    if code:  # zweiter Doppelklick: nur Fenster bzw. Browser öffnen
+        url += "#felix=" + code
         if args.window:
             _open_window(url)
         elif not args.no_open:
             webbrowser.open(url)
         return
 
-    server = uvicorn.Server(uvicorn.Config(create_app(), host=HOST, port=PORT))
+    app = create_app()
+    url += "#felix=" + app.state.issue_launch()
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, access_log=False))
+    listener = server.config.bind_socket()
     # Warten über ein Event statt thread.join(): ein von Ctrl+C unterbrochenes join() markiert in Python 3.12
     # den noch laufenden Thread als beendet, dann stürbe der Server ohne Herunterfahren
     stopped = threading.Event()
 
     def serve():
         try:
-            server.run()
+            server.run(sockets=[listener])
         finally:
+            listener.close()
             stopped.set()
 
     threading.Thread(target=serve, daemon=True).start()
@@ -179,11 +261,17 @@ def run() -> None:
     stopped.wait(15)
 
 
-def _already_running(url: str) -> bool:
+def _launch_code(url: str) -> str | None:
+    """Einmal-Code von einer schon laufenden, per Beweis echten Félix-Instanz; None = keine läuft."""
+    token = session.running_token(url, Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG"), PORT)
+    if not token:
+        return None
     try:
-        return "counts" in httpx.get(f"{url}/api/status", timeout=1).json()
-    except (httpx.HTTPError, ValueError):
-        return False
+        headers = {"X-Felix-Token": token, "X-Studirag": "1"}
+        code = httpx.post(f"{url}/api/launch", headers=headers, timeout=1, trust_env=False, follow_redirects=False).json()["code"]
+        return code if isinstance(code, str) else None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _open_window(url: str) -> None:

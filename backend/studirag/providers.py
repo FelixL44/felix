@@ -11,12 +11,24 @@ from collections.abc import Iterator
 
 import httpx
 
+from . import ollama_peer
+
 TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts kann Minuten dauern
 # Qwen-Modelle rutschen selten ins Chinesische (beim Test 24.10.2026 mitten in einer deutschen Antwort);
 # solche Antworten werden verworfen bzw. neu angefangen, in deutschen und englischen Unterlagen kommt die Schrift nicht vor
 FOREIGN_SCRIPT = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
 EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
+CLOUD = ("Dieses Modell läuft in der Ollama-Cloud, nicht auf diesem Rechner: Ollama würde deine Unterlagen an ollama.com "
+         "schicken. Félix nutzt nur lokale Modelle. Bitte in den Einstellungen ein lokales Modell wählen.")
+
+
+def is_cloud(name: str, info: dict) -> bool:
+    """Ollama-Cloud-Modell? Ollama leitet sie an ollama.com weiter, die Peer-Prüfung sieht nur den lokalen Ollama-Prozess.
+
+    Erkennbar an remote_host/remote_model (in /api/tags und /api/show), zur Sicherheit auch am Namen („…-cloud“).
+    """
+    return bool(info.get("remote_host") or info.get("remote_model")) or short(name).lower().endswith(("-cloud", ":cloud"))
 INCOMPLETE_REPLY = "Die Antwort wurde nicht vollständig übertragen. Bitte noch einmal versuchen."
 EMPTY_REPLY = "Das Modell hat keine Antwort geliefert. Bitte noch einmal versuchen."
 
@@ -54,15 +66,22 @@ def not_installed(model: str) -> str:
     return f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}"
 
 
+def _ollama_post(url: str, *, json: dict, timeout, trust_env=False, follow_redirects=False):
+    with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
+        return client.post(url, **ollama_peer.request_options(json))
+
+
 def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     try:
         url = local_url(url)
     except ProviderError as e:
         raise EmbedderUnavailable(str(e)) from None
+    if is_cloud(model, {}):  # nur am Namen: ein /api/show je Paket würde das Einlesen bremsen; Cloud-Suchmodelle gibt es nicht
+        raise EmbedderUnavailable(CLOUD)
     try:
-        r = httpx.post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT, trust_env=False, follow_redirects=False)
+        r = _ollama_post(f"{url}/api/embed", json={"model": model, "input": texts, "keep_alive": "30m"}, timeout=TIMEOUT, trust_env=False, follow_redirects=False)
     except httpx.TransportError:
-        raise EmbedderUnavailable("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+        raise EmbedderUnavailable("Ollama ist nicht erreichbar oder die Verbindung konnte nicht bestätigt werden. Bitte die Ollama-App starten.") from None
     if r.status_code == 404:
         raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Im Terminal laden mit: ollama pull {model}")
     r.raise_for_status()
@@ -80,7 +99,7 @@ def warm_up(settings: dict, model: str) -> None:
     except ProviderError:
         return  # Vorladen darf nie stören; der Konfigurationsfehler steht im Banner.
     calls = []
-    if model and settings["provider"] == "ollama":
+    if model and settings["provider"] == "ollama" and not is_cloud(model, {}):  # Cloud-Modell: nicht einmal vorladen
         options = {"num_ctx": settings["num_ctx"]}
         calls.append(("/api/chat", {"model": model, "messages": [], "keep_alive": "30m", "options": options}))
     # Suchmodell erst danach: lädt Ollama das große Modell als zweites, wirft es das kleine wieder hinaus (gemessen)
@@ -97,7 +116,8 @@ def _open_stream(url: str, body: dict, headers: dict, unreachable: str) -> tuple
     url = local_url(url)
     client = httpx.Client(timeout=TIMEOUT, trust_env=False, follow_redirects=False)
     try:
-        return client, client.send(client.build_request("POST", url, json=body, headers=headers), stream=True)
+        options = ollama_peer.request_options(body) if url.endswith("/api/chat") else {"json": body, "headers": headers}
+        return client, client.send(client.build_request("POST", url, **options), stream=True)
     except httpx.TransportError:
         client.close()
         raise ProviderError(unreachable) from None
@@ -128,18 +148,33 @@ class Ollama:
         try:
             response = httpx.get(f"{self.url}/api/tags", timeout=5, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
-            raise ProviderError("Ollama ist nicht erreichbar. Bitte die Ollama-App starten.") from None
+            raise ProviderError("Ollama ist nicht erreichbar oder die Verbindung konnte nicht bestätigt werden. Bitte die Ollama-App starten.") from None
         if response.status_code != 200:
             raise ProviderError(f"Ollama meldet einen Fehler (HTTP {response.status_code}).")
         models = response.json()["models"]
-        return sorted(short(m["name"]) for m in models if m.get("details", {}).get("family") not in EMBEDDING_FAMILIES)
+        return sorted(
+            short(m["name"]) for m in models
+            if m.get("details", {}).get("family") not in EMBEDDING_FAMILIES and not is_cloud(m["name"], m)
+        )
 
     def thinks(self, model: str) -> bool:
-        """Kann das Modell „denken“ (z. B. qwen3)? Manche denken immer, auch mit think=false."""
+        """Kann das Modell „denken“ (z. B. qwen3)? Manche denken immer, auch mit think=false.
+
+        Läuft vor jeder Chat-/Lernanfrage und bricht bei Cloud-Modellen ab, bevor Inhalte rausgehen. Lässt sich das
+        Modell nicht prüfen, wird auch nichts gesendet.
+        """
+        if is_cloud(model, {}):
+            raise ProviderError(CLOUD)
         try:
-            return "thinking" in httpx.post(f"{self.url}/api/show", json={"model": model}, timeout=10, trust_env=False, follow_redirects=False).json().get("capabilities", [])
+            response = httpx.post(f"{self.url}/api/show", json={"model": model}, timeout=10, trust_env=False, follow_redirects=False)
+            info = response.json() if response.status_code == 200 else {}  # 404 = nicht installiert, meldet die Anfrage selbst
         except (httpx.HTTPError, ValueError):
-            return False
+            raise ProviderError("Ollama ist nicht erreichbar, das Modell ließ sich nicht prüfen. Bitte die Ollama-App starten.") from None
+        if not isinstance(info, dict):
+            info = {}
+        if is_cloud(model, info):
+            raise ProviderError(CLOUD)
+        return "thinking" in info.get("capabilities", [])
 
     def chat_stream(self, model: str, messages: list[dict]) -> Iterator[str]:
         body = {
@@ -205,7 +240,7 @@ class Ollama:
             "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},
         }
         try:
-            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT, trust_env=False, follow_redirects=False)
+            r = _ollama_post(f"{self.url}/api/chat", json=body, timeout=SLOW_TIMEOUT, trust_env=False, follow_redirects=False)
         except httpx.TransportError:
             raise ProviderError(f"Ollama ist nicht erreichbar ({self.url}). Bitte die Ollama-App starten.") from None
         if r.status_code == 404:
@@ -234,6 +269,16 @@ class OpenAICompatible:
         if not settings["openai_url"]:
             raise ProviderError("Bitte in den Einstellungen die Adresse des Servers eintragen (meist mit /v1 am Ende).")
         self.url, self.settings = local_url(settings["openai_url"]), settings
+        # Ollamas eigene /v1-Schnittstelle nur über den Ollama-Provider: nur dort prüft Félix Cloud-Modelle per /api/show
+        # und den annehmenden Prozess (ollama_peer). Über /v1 könnte ein Cloud-Modell Unterlagen an ollama.com geben.
+        try:
+            ollama = httpx.URL(local_url(settings["ollama_url"]))
+        except ProviderError:
+            ollama = None
+        own = httpx.URL(self.url)
+        if ollama is not None and own.port == ollama.port:  # beide sind per local_url Loopback: gleicher Port = Ollama (auch [::1] vs. 127.0.0.1)
+            raise ProviderError("Diese Adresse ist Ollama. Bitte bei „Wo läuft das Modell?“ die Option „Ollama auf diesem Rechner“ wählen: "
+                                "nur dort kann Félix Cloud-Modelle zuverlässig erkennen und ablehnen.")
         self.headers = {"Authorization": f"Bearer {settings['openai_api_key']}"} if settings["openai_api_key"] else {}
 
     def _error(self, status: int, detail: str) -> ProviderError:
@@ -250,9 +295,11 @@ class OpenAICompatible:
             raise ProviderError(f"Der Server unter {self.url} ist nicht erreichbar.") from None
         if r.status_code != 200:
             raise self._error(r.status_code, r.text)
-        return sorted(m["id"] for m in r.json()["data"])
+        return sorted(m["id"] for m in r.json()["data"] if not is_cloud(m["id"], m))
 
     def chat_stream(self, model: str, messages: list[dict]) -> Iterator[str]:
+        if is_cloud(model, {}):  # nur am Namen: fremde Server kennen kein /api/show
+            raise ProviderError(CLOUD)
         body = {"model": model, "messages": messages, "stream": True, "temperature": self.settings["temperature"]}
         client, response = _open_stream(
             f"{self.url}/chat/completions", body, self.headers, f"Der Server unter {self.url} ist nicht erreichbar."
@@ -300,6 +347,8 @@ class OpenAICompatible:
 
 
     def complete_json(self, model: str, messages: list[dict], schema: dict) -> dict:
+        if is_cloud(model, {}):
+            raise ProviderError(CLOUD)
         body = {
             "model": model,
             "messages": messages,

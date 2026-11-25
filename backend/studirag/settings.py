@@ -193,14 +193,18 @@ def problems(s: dict) -> list[dict]:
         found.append({"title": "Kein Chat-Modell gewählt", "help": "Wähle oben in den Einstellungen ein Chat-Modell aus."})
     elif s["provider"] == "ollama" and short(s["chat_model"]) not in installed:
         found.append(_missing(s["chat_model"], "Das Chat-Modell"))
-    elif s["provider"] == "ollama" and Ollama(s).thinks(s["chat_model"]):
-        found.append(
-            {
-                "title": f"„{s['chat_model']}“ denkt vor jeder Antwort nach",
-                "help": "Die Antworten sind dann oft gründlicher, kommen aber deutlich später, auf älteren Laptops "
-                "erst nach Minuten. Für schnelle Antworten ein Modell ohne Denkmodus wählen, z. B. qwen2.5:7b.",
-            }
-        )
+    elif s["provider"] == "ollama":
+        try:
+            if Ollama(s).thinks(s["chat_model"]):
+                found.append(
+                    {
+                        "title": f"„{s['chat_model']}“ denkt vor jeder Antwort nach",
+                        "help": "Die Antworten sind dann oft gründlicher, kommen aber deutlich später, auf älteren Laptops "
+                        "erst nach Minuten. Für schnelle Antworten ein Modell ohne Denkmodus wählen, z. B. qwen2.5:7b.",
+                    }
+                )
+        except ProviderError as e:  # z. B. Cloud-Modell: dann sendet Félix damit nichts
+            found.append({"title": f"„{s['chat_model']}“ kann Félix nicht verwenden", "help": str(e)})
     elif s["provider"] == "openai":
         try:
             if s["chat_model"] not in get_provider(s).list_models():

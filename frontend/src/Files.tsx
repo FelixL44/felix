@@ -1,7 +1,7 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
 import { api, byName, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Folder, type Kind, type Tree, type Upload } from './api'
 import { useDialog } from './Dialog'
-import { DRAG_TYPE, FolderTree, type Actions } from './FolderTree'
+import { dragged, endDrag, FolderTree, type Actions } from './FolderTree'
 import { Summaries } from './Summaries'
 
 export const button =
@@ -151,10 +151,11 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     drop(folderId, e) {
       e.preventDefault()
       e.stopPropagation()
-      const moved = e.dataTransfer.getData(DRAG_TYPE)
+      // Verschieben nur, wenn Félix das Ziehen selbst gestartet hat; die Drag-Daten selbst kann jede Webseite fälschen
+      const moved = dragged
+      endDrag()
       if (moved) {
-        const { kind, id } = JSON.parse(moved) as { kind: Kind; id: number }
-        if (!(kind === 'folder' && id === folderId)) moveTo(kind, id, folderId)
+        if (!(moved.kind === 'folder' && moved.id === folderId)) moveTo(moved.kind, moved.id, folderId)
         return
       }
       filesFromDrop(e.dataTransfer).then((items) => uploadInto(folderId, items))
