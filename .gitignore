@@ -12,3 +12,6 @@ release/
 testdata/**/OpenStax_*.pdf
 # Fachpakete: aus GerLayQA abgeleitet (nur nichtkommerziell), baut training/fachpaket_jura.py
 backend/studirag/fach/
+# API-Schlüssel (training/.env für die Testfragen mit Haiku)
+.env
+.archify/

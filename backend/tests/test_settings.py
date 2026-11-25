@@ -127,8 +127,8 @@ def test_fine_tuned_models_get_a_name_and_no_pull_hint(client):
     hint = settings._missing("felix-jura:7b", "Das Chat-Modell")
     assert hint["title"] == "Das Chat-Modell „Jura-Modell“ fehlt" and "ollama pull" not in hint["help"]
     assert "ollama pull qwen2.5:7b" in settings._missing("qwen2.5:7b", "Das Chat-Modell")["help"]
-    assert "ollama pull" not in not_installed("felix-jura:3b")
-    assert error_code(ProviderError(not_installed("felix-jura:3b"))) == "modell_fehlt"
+    assert "ollama pull" not in not_installed("felix-jura:7b")
+    assert error_code(ProviderError(not_installed("felix-jura:7b"))) == "modell_fehlt"
 
 
 def _installed_chat_model():

@@ -108,7 +108,7 @@ def main() -> None:
     questions += [{"question": q, "file": None, "pages": None} for q in json.loads(args.ohne.read_text())[: args.limit]]
 
     app = create_app(WORK, start_worker=False)
-    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1"}) as client:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1", "X-Felix-Token": app.state.session_token}) as client:
         if not client.get("/api/tree").json()["files"]:
             index_testdata(client)
         client.put("/api/settings", json={"chat_model": args.modell, "fast_mode": False}).raise_for_status()

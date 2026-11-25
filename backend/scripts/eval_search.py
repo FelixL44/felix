@@ -28,6 +28,7 @@ def index_testdata(client: TestClient) -> None:
         p
         for p in sorted(TESTDATA.rglob("*"))
         if p.is_file() and ".eval" not in p.parts and "__pycache__" not in p.parts and p.name not in SKIP
+        and not p.name.startswith("questions")  # Fragenlisten (auch neue) gehören nicht in den Index
     ]
     for i in range(0, len(paths), 10):  # oberster Ordner wird Modul, wie beim Reinziehen in die App
         batch = paths[i : i + 10]
@@ -62,7 +63,7 @@ def main() -> None:
                 shutil.rmtree(child) if child.is_dir() else child.unlink()
 
     app = create_app(WORK, start_worker=False)  # echte Ollama-Embeddings, Docling im Kindprozess
-    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1"}) as client:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1", "X-Felix-Token": app.state.session_token}) as client:
         if not client.get("/api/tree").json()["files"]:
             index_testdata(client)
         status = client.get("/api/status").json()
@@ -76,7 +77,8 @@ def main() -> None:
 def evaluate_existing(data: Path, questions: Path, k: int, verbose: bool) -> None:
     if not (data / ".studirag" / "studirag.db").exists():
         raise SystemExit(f"In {data} gibt es keine Daten von Félix.")
-    with TestClient(create_app(data, start_worker=False), base_url="http://127.0.0.1", headers={"X-Studirag": "1"}) as client:
+    app = create_app(data, start_worker=False)
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1", "X-Felix-Token": app.state.session_token}) as client:
         counts = client.get("/api/status").json()["counts"]
         if counts.get("pending") or counts.get("processing"):
             print(f"Achtung: {counts.get('pending', 0) + counts.get('processing', 0)} Dateien sind noch nicht indexiert.")
