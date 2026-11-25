@@ -5,5 +5,10 @@ node_modules/
 frontend/dist/
 .DS_Store
 testdata/.eval/
+# Jura-Testdaten: Downloads und GerLayQA-Fragen (nur nichtkommerzielle Forschung) erzeugt testdata/make_jura.py
+testdata/.jura/
+testdata/questions_jura.json
 release/
 testdata/**/OpenStax_*.pdf
+# Fachpakete: aus GerLayQA abgeleitet (nur nichtkommerziell), baut training/fachpaket_jura.py
+backend/studirag/fach/

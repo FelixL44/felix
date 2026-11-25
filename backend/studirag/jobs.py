@@ -12,6 +12,7 @@ from threading import Thread
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 
+from . import fach
 from .api import store
 from .db import connect
 from .providers import FOREIGN_SCRIPT, ProviderError, get_provider
@@ -273,6 +274,12 @@ def checkpoint(app: FastAPI, conn: sqlite3.Connection, job: dict, batch: int, cr
     )
 
 
+def studentin(app: FastAPI, conn: sqlite3.Connection, job: dict) -> str:
+    """Fach des Moduls der Datei für die Prompts („Jura-Studentin“), sonst „Studentin“."""
+    store = Store(conn, app.state.modules_dir)
+    return fach.studentin(store, store.file(job["file_id"])[0]["folder_id"])
+
+
 def over_file(
     app: FastAPI,
     job: dict,
@@ -288,11 +295,11 @@ def over_file(
         picked, settings = prepare(app, conn, job, per_batch)
         model = learning_model(settings)
         wanted = [job["count"] // len(picked) + (i < job["count"] % len(picked)) for i in range(len(picked))]
-        provider = get_provider(settings)
+        provider, who = get_provider(settings), studentin(app, conn, job)
         for i in range(job["next_batch"], len(picked)):
             active(app, conn, job)
             batch, n = picked[i], wanted[i]
-            messages = [{"role": "system", "content": prompt.format(n=n)}, {"role": "user", "content": sections(job["file"], batch)}]
+            messages = [{"role": "system", "content": prompt.format(n=n, studentin=who)}, {"role": "user", "content": sections(job["file"], batch)}]
             items = provider.complete_json(model, messages, schema).get(key, [])[:n]
             with conn:
                 active(app, conn, job)

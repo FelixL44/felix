@@ -8,6 +8,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
+from . import fach
 from .api import store
 from .providers import Ollama, ProviderError, get_provider, local_url, short
 from .storage import Conflict, Store, UserError
@@ -15,6 +16,26 @@ from .telemetry import feedback_question
 
 # shortcut: nach dem Tempotest auf dem Intel-Mac ggf. ein kleineres Modell wählen (3–4B statt 7B)
 RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, Rückfragen, „nichts gefunden“
+
+# Anzeigenamen in der Oberfläche (Ollama-Name ohne „:latest“ → Name für sie). Fachmodelle („felix-…“) sind eigene
+# Fine-Tunes, die mit „ollama create“ angelegt werden (training/); unbekannte Modelle zeigen ihren echten Namen.
+MODEL_LABELS = {
+    RECOMMENDED_CHAT_MODEL: "Standard-Modell",
+    "felix-jura:3b": "Jura-Modell (Test, 3B)",
+    "felix-jura:7b": "Jura-Modell",
+}
+
+
+def label(model: str) -> str:
+    return MODEL_LABELS.get(short(model), model)
+
+
+def _missing(model: str, title: str) -> dict:
+    """Hinweis für ein fehlendes Modell; Fachmodelle gibt es nicht zum Herunterladen."""
+    if short(model).startswith("felix-"):
+        return {"title": f"{title} „{label(model)}“ fehlt", "help": "Fachmodelle werden auf diesem Rechner mit „ollama create“ "
+                "angelegt (siehe training/). Bis dahin ein anderes Modell wählen, z. B. das Standard-Modell."}
+    return {"title": f"{title} „{model}“ fehlt", "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {model}"}
 
 DEFAULTS = {
     "provider": "ollama",  # oder "openai" (OpenAI-kompatibler Server)
@@ -93,6 +114,9 @@ def public(s: dict, request: Request) -> dict:
     out["openai_api_key_set"] = bool(s["openai_api_key"])
     out["remote_warning"] = remote_warning(s)
     out["data_dir"] = str(request.app.state.modules_dir.parent)
+    out["model_labels"] = MODEL_LABELS
+    out["faecher"] = fach.available()
+    out["fach_modelle"] = {f: fach.model(f, s) for f in out["faecher"]}  # installiertes Fachmodell oder None
     return out
 
 
@@ -168,12 +192,7 @@ def problems(s: dict) -> list[dict]:
     if not s["chat_model"]:
         found.append({"title": "Kein Chat-Modell gewählt", "help": "Wähle oben in den Einstellungen ein Chat-Modell aus."})
     elif s["provider"] == "ollama" and short(s["chat_model"]) not in installed:
-        found.append(
-            {
-                "title": f"Das Chat-Modell „{s['chat_model']}“ fehlt",
-                "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {s['chat_model']}",
-            }
-        )
+        found.append(_missing(s["chat_model"], "Das Chat-Modell"))
     elif s["provider"] == "ollama" and Ollama(s).thinks(s["chat_model"]):
         found.append(
             {
@@ -189,12 +208,7 @@ def problems(s: dict) -> list[dict]:
         except ProviderError as e:
             found.append({"title": "Der Chat-Server antwortet nicht", "help": str(e)})
     if s["provider"] == "ollama" and s["cards_model"] and short(s["cards_model"]) not in installed:
-        found.append(
-            {
-                "title": f"Das Modell für Karteikarten, Glossar und Abfragen „{s['cards_model']}“ fehlt",
-                "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {s['cards_model']}",
-            }
-        )
+        found.append(_missing(s["cards_model"], "Das Modell für Karteikarten, Glossar und Abfragen"))
     return found
 
 

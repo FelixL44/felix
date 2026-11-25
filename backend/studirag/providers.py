@@ -47,6 +47,13 @@ def short(name: str) -> str:
     return name.removesuffix(":latest")
 
 
+def not_installed(model: str) -> str:
+    """„nicht installiert“ muss drinbleiben: daran erkennt telemetry.error_code den Fall."""
+    if short(model).startswith("felix-"):  # Fachmodelle gibt es nicht zum Herunterladen (training/)
+        return f"Das Fachmodell „{model}“ ist in Ollama nicht installiert. Es wird mit „ollama create“ angelegt (siehe training/)."
+    return f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}"
+
+
 def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     try:
         url = local_url(url)
@@ -150,7 +157,7 @@ class Ollama:
         )
         if response.status_code == 404:
             _fail(client, response)
-            raise ProviderError(f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}")
+            raise ProviderError(not_installed(model))
         if response.status_code != 200:
             raise ProviderError(f"Ollama meldet einen Fehler: {_fail(client, response)}")
 
@@ -202,7 +209,7 @@ class Ollama:
         except httpx.TransportError:
             raise ProviderError(f"Ollama ist nicht erreichbar ({self.url}). Bitte die Ollama-App starten.") from None
         if r.status_code == 404:
-            raise ProviderError(f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}")
+            raise ProviderError(not_installed(model))
         if r.status_code != 200:
             raise ProviderError(f"Ollama meldet einen Fehler: {r.text[:300]}")
         data = _parse_json(r.text)

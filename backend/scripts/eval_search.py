@@ -20,7 +20,7 @@ from studirag.main import create_app
 
 TESTDATA = Path(__file__).resolve().parents[2] / "testdata"
 WORK = TESTDATA / ".eval"
-SKIP = {"questions.json", "QUELLEN.md", "make_testdata.py"}
+SKIP = {"questions.json", "questions_none.json", "questions_jura.json", "QUELLEN.md", "make_testdata.py", "make_jura.py"}
 
 
 def index_testdata(client: TestClient) -> None:
@@ -55,7 +55,7 @@ def main() -> None:
 
     if args.fresh and WORK.exists():
         for child in WORK.iterdir():
-            if child.name != ".studirag":
+            if child.is_dir() and child.name != ".studirag":  # Dateien daneben sind Ergebnisse von eval_answers.py
                 shutil.rmtree(child)
         for child in (WORK / ".studirag").iterdir():
             if child.name != "cache":

@@ -85,7 +85,7 @@ def list_of(item: Callable) -> Callable:
     return clean
 
 
-MODELS = ("qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen3:4b", "llama3.1:8b", "llama3.2:3b", "bge-m3")
+MODELS = ("qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen3:4b", "llama3.1:8b", "llama3.2:3b", "bge-m3", "felix-jura:3b", "felix-jura:7b")
 _model_choice = choice(*MODELS, other="andere")
 
 

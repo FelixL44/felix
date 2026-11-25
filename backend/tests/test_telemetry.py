@@ -26,6 +26,7 @@ def test_unknown_events_fields_and_values_are_dropped():
         "chat_modell": "qwen2.5:7b", "such_modell": "bge-m3", "lern_modell": "andere",
     }  # fmt: skip
     assert clean("app_start", {"os_version": "15.6.1", "version": "1.0 beta"}) == {"os_version": "15.6.1"}
+    assert clean("app_start", {"chat_modell": "felix-jura:7b"}) == {"chat_modell": "felix-jura:7b"}  # Fachmodell zählt einzeln
 
 
 @pytest.mark.parametrize("name,field", [(n, f) for n, fields in EVENTS.items() for f in fields])

@@ -32,7 +32,7 @@ SCHEMA = {
     }},
     "required": ["punkte"],
 }
-PROMPT = """Du erstellst eine Lernzusammenfassung für eine Psychologie-Studentin.
+PROMPT = """Du erstellst eine Lernzusammenfassung für eine {studentin}.
 Fasse die wichtigsten Inhalte aller mitgegebenen Abschnitte in höchstens 6 kurzen Stichpunkten zusammen.
 Antworte immer auf Deutsch, auch bei englischen Quellen. Verwende nur den Quelleninhalt.
 Nenne zentrale Begriffe, Befunde und Einschränkungen. Erfinde nichts und lasse keine wesentliche Aussage weg.
@@ -106,6 +106,7 @@ def generate_summary(app, job: dict) -> int:
     try:
         batches, settings = jobs.prepare(app, conn, job)
         provider, model = jobs.get_provider(settings), jobs.learning_model(settings)
+        prompt = PROMPT.format(studentin=jobs.studentin(app, conn, job))
         for i in range(job["next_batch"], len(batches)):
             jobs.active(app, conn, job)
             batch = batches[i]
@@ -115,7 +116,7 @@ def generate_summary(app, job: dict) -> int:
                 (bibliography if is_bibliography(chunk) else prose).append(chunk)
             parts = []
             if prose:
-                messages = [{"role": "system", "content": PROMPT}, {"role": "user", "content": jobs.sections(job["file"], prose)}]
+                messages = [{"role": "system", "content": prompt}, {"role": "user", "content": jobs.sections(job["file"], prose)}]
                 schema = deepcopy(SCHEMA)
                 schema["properties"]["punkte"]["items"]["properties"]["abschnitte"]["items"]["maximum"] = len(prose)
                 parts.append(render_points(provider.complete_json(model, messages, schema), prose, job["file"]))

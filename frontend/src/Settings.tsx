@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, send, type Settings, type TrackedEvent, type Tree } from './api'
+import { api, modelLabel, send, type Settings, type TrackedEvent, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { StatsInfo } from './Onboarding'
@@ -65,6 +65,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 
   const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox)
   const modelList = Array.isArray(models) ? models : []
+  const hasFaecher = Object.keys(settings.faecher ?? {}).length > 0
 
   return (
     <div className="mx-auto max-w-2xl space-y-8 pb-12">
@@ -110,7 +111,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
             <select className={field} value={form.chat_model} onChange={(e) => set({ chat_model: e.target.value })}>
               {!modelList.includes(form.chat_model) && <option value={form.chat_model}>{form.chat_model || 'Bitte wählen …'}</option>}
               {modelList.map((m) => (
-                <option key={m}>{m}</option>
+                <option key={m} value={m}>{modelLabel(settings, m)}</option>
               ))}
             </select>
           ) : (
@@ -121,7 +122,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
           <select className={field} value={form.cards_model} onChange={(e) => set({ cards_model: e.target.value })}>
             {!modelList.includes(form.cards_model) && <option value={form.cards_model}>{form.cards_model || 'Bitte wählen …'}</option>}
             {modelList.map((m) => (
-              <option key={m}>{m}</option>
+              <option key={m} value={m}>{modelLabel(settings, m)}</option>
             ))}
           </select>
         </Field>
@@ -169,20 +170,38 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       </Section>
 
       {modules.length > 0 && (
-        <Section title="Eigenes Modell pro Modul">
-          <p className="text-gray-600">Optional, z. B. ein stärkeres Modell für Statistik.</p>
+        <Section title="Modell und Fach pro Modul">
+          <p className="text-gray-600">
+            Optional, z. B. ein stärkeres Modell für Statistik.
+            {hasFaecher && ' Mit einem Fach (z. B. Jura) legt Félix die passenden Gesetze in den Ordner „Gesetze“ des Moduls und findet die richtigen Paragraphen auch bei Fragen in Alltagssprache.'}
+          </p>
           {modules.map((m) => (
             <Field key={m.id} label={m.name}>
+              <div className="flex gap-2">
               <select
+                aria-label={`Modell für ${m.name}`}
                 className={field}
                 value={m.chat_model ?? ''}
                 onChange={(e) => send('PATCH', `/folders/${m.id}`, { chat_model: e.target.value || null }).then(reloadTree)}
               >
-                <option value="">Standard ({settings.chat_model || 'nicht gewählt'})</option>
+                <option value="">{m.fach && settings.faecher[m.fach] ? `${settings.faecher[m.fach]}-Modell, falls installiert, sonst Standard` : `Standard (${settings.chat_model ? modelLabel(settings, settings.chat_model) : 'nicht gewählt'})`}</option>
+                {m.chat_model && !modelList.includes(m.chat_model) && <option value={m.chat_model}>{modelLabel(settings, m.chat_model)} (nicht installiert)</option>}
                 {modelList.map((model) => (
-                  <option key={model}>{model}</option>
+                  <option key={model} value={model}>{modelLabel(settings, model)}</option>
                 ))}
               </select>
+              {hasFaecher && (
+                <select
+                  aria-label={`Fach für ${m.name}`}
+                  className={`${field} max-w-48`}
+                  value={m.fach ?? ''}
+                  onChange={(e) => send('PATCH', `/folders/${m.id}`, { fach: e.target.value || null }).then(reloadTree)}
+                >
+                  <option value="">Kein Fach</option>
+                  {Object.entries(settings.faecher).map(([id, name]) => <option key={id} value={id}>Fach: {name}</option>)}
+                </select>
+              )}
+              </div>
             </Field>
           ))}
         </Section>

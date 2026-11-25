@@ -100,7 +100,7 @@ class Store:
     def tree(self) -> dict:
         return {
             "inbox": self.inbox_id(),
-            "folders": [dict(r) for r in self.conn.execute("SELECT id, parent_id, name, chat_model FROM folders")],
+            "folders": [dict(r) for r in self.conn.execute("SELECT id, parent_id, name, chat_model, fach FROM folders")],
             "files": [
                 dict(r) for r in self.conn.execute("SELECT id, folder_id, name, size, status, error FROM files")
             ],
@@ -164,6 +164,13 @@ class Store:
             raise UserError("Ein eigenes Chat-Modell gibt es nur für ganze Module.")
         with self.conn:
             self.conn.execute("UPDATE folders SET chat_model = ? WHERE id = ?", (model or None, folder_id))
+
+    def set_fach(self, folder_id: int, fach: str | None) -> None:
+        """Fachpaket eines Moduls (z. B. „jura“); None = keins. Gesetze kopiert api.update_folder."""
+        if self.folder(folder_id)["parent_id"] is not None:
+            raise UserError("Ein Fach gibt es nur für ganze Module.")
+        with self.conn:
+            self.conn.execute("UPDATE folders SET fach = ? WHERE id = ?", (fach or None, folder_id))
 
     def file_ids_under(self, folder_id: int) -> list[int]:
         """Alle Dateien eines Ordners oder Moduls, Unterordner eingeschlossen (Suchbereich)."""

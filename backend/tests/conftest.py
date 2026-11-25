@@ -36,6 +36,17 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", guarded(socket.socket.connect_ex))
 
 
+@pytest.fixture(autouse=True)
+def no_fachpakete(tmp_path, monkeypatch):
+    """Lokal gebaute Fachpakete (studirag/fach/, nicht eingecheckt) dürfen Tests nicht beeinflussen."""
+    from studirag import fach
+
+    monkeypatch.setattr(fach, "PAKETE", tmp_path / "keine-fachpakete")
+    fach.paket.cache_clear()
+    yield
+    fach.paket.cache_clear()
+
+
 class InlineExecutor(Executor):
     """Führt Docling im Testprozess aus statt im Kindprozess (schneller, Netzsperre greift)."""
 

@@ -14,9 +14,10 @@ type Props = {
   openNote: (file: Note) => void
   fastMode: boolean; setFastMode: (on: boolean) => void
   onBusy: (busy: boolean) => void; canRate: boolean
+  model?: string
 }
 
-export function Notebooks({ tree, module, name, reloadTree, openFile, openSource, openNote, fastMode, setFastMode, onBusy, canRate }: Props) {
+export function Notebooks({ tree, module, name, reloadTree, openFile, openSource, openNote, fastMode, setFastMode, onBusy, canRate, model }: Props) {
   const [books, setBooks] = useState<Notebook[]>([])
   const [bookId, setBookId] = useState<number | null>(null)
   const [book, setBook] = useState<NotebookDetail | null>(null)
@@ -232,7 +233,7 @@ export function Notebooks({ tree, module, name, reloadTree, openFile, openSource
       </aside>
       <div className="min-h-0 min-w-0 flex-1">
         <Chat key={book.id} tree={tree} name={name} moduleId={module.id} initialFileId={null} notebook={book}
-          fastMode={fastMode} setFastMode={setFastMode} canRate={canRate} onBusy={setChatBusy} openSource={openSource}
+          fastMode={fastMode} setFastMode={setFastMode} canRate={canRate} onBusy={setChatBusy} openSource={openSource} model={model}
           onNoteCreated={(note) => { setRevision((n) => n + 1); openNote(note); reloadTree().catch((e) => setError(e.message)) }} />
       </div>
     </div> : book?.archived ? <p>Dieses Notebook ist archiviert. Unter „Alle Notebooks“ kannst du es wiederherstellen.</p> : <p role="status">Lade Notebook …</p>}

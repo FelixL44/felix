@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from . import fach
 from .db import connect
 from .indexing import document_pages
 from .search import search as hybrid_search
@@ -33,6 +34,7 @@ class FolderPatch(BaseModel):
     name: str | None = None
     parent_id: int | None = None
     chat_model: str | None = None  # nur Module; null = Standardmodell
+    fach: str | None = None  # nur Module; null = kein Fachpaket
 
 
 class FilePatch(BaseModel):
@@ -59,9 +61,19 @@ def create_folder(body: FolderIn, s: Store = Depends(store)):
 
 
 @router.patch("/folders/{folder_id}")
-def update_folder(folder_id: int, body: FolderPatch, s: Store = Depends(store)):
+def update_folder(folder_id: int, body: FolderPatch, request: Request, s: Store = Depends(store)):
     if "chat_model" in body.model_fields_set:
         s.set_chat_model(folder_id, body.chat_model)
+    if "fach" in body.model_fields_set:
+        if body.fach is not None and body.fach not in fach.available():
+            raise UserError("Dieses Fachpaket ist auf diesem Rechner nicht vorhanden.")
+        s.set_fach(folder_id, body.fach)
+        try:  # Gesetze als normale Dateien ins Modul; gleicher Inhalt schon da → bleibt die vorhandene Datei
+            for law in fach.law_files(body.fach) if body.fach else []:
+                with open(law, "rb") as data:
+                    s.save_upload(folder_id, f"{fach.LAWS}/{law.name}", data)
+        finally:
+            request.app.state.indexer.wake()
     if body.name is not None or body.parent_id is not None:
         s.update_folder(folder_id, body.name, body.parent_id)
     return {"ok": True}

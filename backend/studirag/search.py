@@ -17,6 +17,7 @@ import numpy as np
 import pyarrow as pa
 from lancedb.rerankers import RRFReranker
 
+from . import fach as fachpaket
 from .storage import NotFound, Store
 
 TABLE = "chunks"
@@ -38,6 +39,7 @@ STOPWORDS = set(
     most much not of on or should than that the their them then there these they this to was were what when where which
     who why will with would you""".split()
 )
+RRF_K = 60  # Standardkonstante der Reciprocal Rank Fusion (wie LanceDBs RRFReranker)
 CANDIDATES = 100  # je Suchart; RRF fusioniert längere Listen besser (gemessen: 20 → 88 %, 50/100 → 93 %)
 
 
@@ -115,6 +117,20 @@ class Index:
             if table is not None:
                 table.optimize(cleanup_older_than=timedelta(minutes=1))
 
+    def paragraph_chunks(self, file_ids: list[int] | None, paragraphs: list[str]) -> list[dict]:
+        """Ein Abschnitt je Paragraph (Überschrift „… › § 573b …“), für Paragraphen, die die Suche nicht fand."""
+        table = self._table()
+        paragraphs = [p for p in paragraphs if fachpaket.PARAGRAPH.match(p)]  # landet im SQL: nur „§ 573b“-Form
+        if table is None or not paragraphs or file_ids == []:
+            return []
+        where = "(" + " OR ".join(f"heading LIKE '{p} %' OR heading LIKE '%› {p} %'" for p in paragraphs) + ")"
+        if file_ids is not None:
+            where += f" AND file_id IN ({','.join(str(int(i)) for i in file_ids)})"
+        first: dict[str | None, dict] = {}
+        for row in table.search().where(where).limit(10_000).to_list():
+            first.setdefault(paragraph_of(row["heading"]), row)
+        return list(first.values())
+
     def file_chunks(self, file_id: int) -> list[dict]:
         """Alle Abschnitte einer Datei in Lesereihenfolge (für Karteikarten)."""
         table = self._table()
@@ -159,6 +175,33 @@ class Index:
         return rows
 
 
+def paragraph_of(heading: str) -> str | None:
+    """„Mietrecht (BGB …) › § 573b Teilkündigung …“ → „§ 573b“."""
+    m = re.match(r"(§ \d+[a-z]*) ", heading.split(" › ")[-1])
+    return m and m[1]
+
+
+def with_paragraphs(index: "Index", rows: list[dict], ranked: list[str], file_ids: list[int] | None, k: int) -> list[dict]:
+    """Fusion (RRF) aus hybrider Suche und den Stimmen der Beispielfragen eines Fachpakets.
+
+    Je Paragraph zählt die Stimme nur einmal (bester Abschnitt), sonst füllte ein langer Paragraph alle Plätze.
+    Paragraphen mit Stimmen, die die Suche gar nicht fand, kommen mit einem ihrer Abschnitte dazu.
+    """
+    found = {paragraph_of(r["heading"]) for r in rows}
+    extra = index.paragraph_chunks(file_ids, [p for p in ranked[: 2 * k] if p not in found])
+    vote = {p: i for i, p in enumerate(ranked, 1)}
+    scored, counted = [], set()
+    for i, row in enumerate(rows + extra, 1):
+        score = 1 / (RRF_K + i) if i <= len(rows) else 0.0
+        p = paragraph_of(row["heading"])
+        if p in vote and p not in counted:
+            counted.add(p)
+            score += 1 / (RRF_K + vote[p])
+        row["_relevance_score"] = score
+        scored.append(row)
+    return sorted(scored, key=lambda r: -r["_relevance_score"])[:k]
+
+
 def label(name: str, page: int | None, heading: str) -> str:
     """„Skript.pdf, S. 4“, „Folien.pptx, Folie 7“, „Notizen.docx, Abschnitt „Power““."""
     if page is None:
@@ -169,8 +212,10 @@ def label(name: str, page: int | None, heading: str) -> str:
 
 def search(
     store: Store, index: Index, embed, text: str, folder_id: int | None, k: int, file_ids: list[int] | None = None,
+    fach: str | None = None, embed_model: str = "",
 ) -> list[dict]:
-    """Sucht im Bereich, optional nur in ausgewählten, weiterhin durchsuchbaren Dateien."""
+    """Sucht im Bereich, optional nur in ausgewählten, weiterhin durchsuchbaren Dateien.
+    fach: Modul mit Fachpaket (z. B. „jura“); dann stimmen ähnliche Beispielfragen für Paragraphen mit (fach.py)."""
     if file_ids:
         file_ids = [r[0] for r in store.conn.execute(
             f"SELECT id FROM files WHERE status = 'done' AND id IN ({','.join('?' * len(file_ids))})", file_ids,
@@ -180,8 +225,13 @@ def search(
         file_ids = allowed if file_ids is None else sorted(set(file_ids) & set(allowed))
     if file_ids == []:
         return []  # Niemals auf den ganzen Bestand ausweichen, auch nicht nach Löschen/Verschieben.
+    vector = embed([text])[0]
+    ranked = fachpaket.votes(fach, vector, embed_model) if fach else []
+    rows = index.query(text, vector, file_ids, CANDIDATES if ranked else k)
+    if ranked:
+        rows = with_paragraphs(index, rows, ranked, file_ids, k)
     results = []
-    for row in index.query(text, embed([text])[0], file_ids, k):
+    for row in rows:
         try:
             file, path = store.file(row["file_id"])
         except NotFound:  # gelöscht, Chunks noch nicht entfernt
