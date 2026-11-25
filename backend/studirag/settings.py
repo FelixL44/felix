@@ -21,7 +21,6 @@ RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, 
 # Fine-Tunes, die mit „ollama create“ angelegt werden (training/); unbekannte Modelle zeigen ihren echten Namen.
 MODEL_LABELS = {
     RECOMMENDED_CHAT_MODEL: "Standard-Modell",
-    "felix-jura:3b": "Jura-Modell (Test, 3B)",
     "felix-jura:7b": "Jura-Modell",
 }
 
@@ -42,6 +41,7 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",
     "openai_url": "",  # z. B. http://127.0.0.1:1234/v1 (LM Studio)
     "openai_api_key": "",
+    "groq_api_key": "",  # nur für Aufnahmen, die sie pro Datei ausdrücklich über Groq abschreiben lässt (groq.py)
     "chat_model": RECOMMENDED_CHAT_MODEL,
     # Karteikarten, Glossar, Abfragen: hier zählt Genauigkeit mehr als Tempo (qwen2.5:3b machte inhaltliche Fehler)
     "cards_model": RECOMMENDED_CHAT_MODEL,
@@ -94,6 +94,7 @@ class SettingsIn(BaseModel):
     ollama_url: str | None = Field(default=None, pattern="^https?://")
     openai_url: str | None = Field(default=None, pattern="^(https?://.*)?$")
     openai_api_key: str | None = None
+    groq_api_key: str | None = Field(default=None, max_length=200)  # "" = entfernen
     chat_model: str | None = None
     cards_model: str | None = None
     embed_model: str | None = Field(default=None, min_length=1)
@@ -110,8 +111,9 @@ class SettingsIn(BaseModel):
 
 def public(s: dict, request: Request) -> dict:
     """Für die Oberfläche: API-Schlüssel nie zurückgeben, nur ob einer gesetzt ist."""
-    out = {k: v for k, v in s.items() if k != "openai_api_key"}
+    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key")}
     out["openai_api_key_set"] = bool(s["openai_api_key"])
+    out["groq_api_key_set"] = bool(s["groq_api_key"])
     out["remote_warning"] = remote_warning(s)
     out["data_dir"] = str(request.app.state.modules_dir.parent)
     out["model_labels"] = MODEL_LABELS

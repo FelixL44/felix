@@ -5,6 +5,7 @@ nicht mit), zerlegt sie in Chunks, Ollama berechnet Embeddings, LanceDB speicher
 Die Warteschlange ist die Spalte files.status, sie überlebt also Neustarts.
 """
 
+import json
 import logging
 import multiprocessing
 import os
@@ -90,8 +91,8 @@ def _load_tools():
 _whisper = None
 
 
-def transcribe(path: Path, progress: Path) -> str:
-    """Aufnahme → Markdown mit einer Überschrift je Minute. Schreibt den erledigten Anteil (0–1) laufend nach progress."""
+def _local_segments(path: Path, report):
+    """(Start, Text) aus der lokalen Spracherkennung, als Generator (Fortschritt je Segment)."""
     global _whisper
     if _whisper is None:
         import psutil
@@ -102,20 +103,39 @@ def transcribe(path: Path, progress: Path) -> str:
         except Exception:
             log.exception("Spracherkennung nicht ladbar")
             raise IndexingError("Für Aufnahmen fehlt die Spracherkennung. Bitte die Einrichtung noch einmal ausführen (Einrichten.command).") from None
+    # VAD überspringt Pausen; ohne Bezug auf den vorigen Satz verfängt sich Whisper bei langen Aufnahmen nicht in Wiederholungen
+    segments, info = _whisper.transcribe(str(path), vad_filter=True, condition_on_previous_text=False)
+    for seg in segments:
+        report(min(seg.end / max(info.duration, 1), 1))
+        yield seg.start, seg.text
+
+
+def transcribe(path: Path, progress: Path, groq_key: str | None = None) -> str:
+    """Aufnahme → Markdown mit einer Überschrift je Minute; lokal oder (nur mit groq_key) über Groq.
+    Schreibt den Fortschritt laufend nach progress: {"anteil": 0–1, "wartet_s": Sekunden bis zum nächsten Versuch}."""
+
+    def report(share: float, wait: int | None = None) -> None:
+        progress.write_text(json.dumps({"anteil": round(share, 3), "wartet_s": wait}))
+
     blocks, minute, words = [f"# {path.stem}"], None, []
     try:
-        # VAD überspringt Pausen; ohne Bezug auf den vorigen Satz verfängt sich Whisper bei langen Aufnahmen nicht in Wiederholungen
-        segments, info = _whisper.transcribe(str(path), vad_filter=True, condition_on_previous_text=False)
-        for seg in segments:
-            if not (text := seg.text.strip()):
+        if groq_key:
+            from . import groq
+
+            segments = groq.segments(path, report, groq_key)
+        else:
+            segments = _local_segments(path, report)
+        for start, text in segments:
+            if not (text := text.strip()):
                 continue
-            if (current := int(seg.start) // 60) != minute:
+            if (current := int(start) // 60) != minute:
                 if words:
                     blocks.append(" ".join(words))
                 minute, words = current, []
                 blocks.append(f"## Zeit {current // 60:02d}:{current % 60:02d}:00")
             words.append(text)
-            progress.write_text(f"{min(seg.end / max(info.duration, 1), 1):.3f}")
+    except IndexingError:
+        raise
     except Exception:
         log.exception("Transkription von %s fehlgeschlagen", path)
         raise IndexingError("Die Aufnahme konnte nicht gelesen werden. Vielleicht ist sie beschädigt oder hat keine Tonspur.") from None
@@ -124,7 +144,7 @@ def transcribe(path: Path, progress: Path) -> str:
     return "\n\n".join([*blocks, " ".join(words)]) + "\n"
 
 
-def _convert(converter, path: Path, progress: Path):
+def _convert(converter, path: Path, progress: Path, groq_key: str | None):
     from docling.backend.docx.drawingml.utils import get_libreoffice_cmd
     from docling.datamodel.base_models import ConversionStatus, DocumentStream
 
@@ -136,7 +156,7 @@ def _convert(converter, path: Path, progress: Path):
         )
     source: Path | DocumentStream = path
     if suffix in MEDIA:  # das Transkript wird wie eine Markdown-Datei gelesen und mit ihr gecacht
-        source = DocumentStream(name=path.stem + ".md", stream=BytesIO(transcribe(path, progress).encode()))
+        source = DocumentStream(name=path.stem + ".md", stream=BytesIO(transcribe(path, progress, groq_key).encode()))
     elif suffix == ".txt":  # Docling kennt kein reines Textformat; Markdown passt
         raw = path.read_bytes()
         try:
@@ -162,8 +182,9 @@ def _tail(text: str) -> str:
     return tail[cut + 2 :] if 0 <= cut < len(tail) - 2 else tail
 
 
-def process_document(path: str, sha: str, cache_dir: str) -> list[dict]:
-    """Liest eine Datei und zerlegt sie in Chunks {page, heading, text}. Ergebnis von Docling wird je Hash gecacht."""
+def process_document(path: str, sha: str, cache_dir: str, groq_key: str | None = None) -> list[dict]:
+    """Liest eine Datei und zerlegt sie in Chunks {page, heading, text}. Ergebnis von Docling wird je Hash gecacht.
+    groq_key: nur bei Aufnahmen, die sie ausdrücklich über Groq abschreiben lassen will."""
     from docling_core.types.doc import DoclingDocument, ImageRefMode
 
     converter, chunker, tokenizer = _load_tools()
@@ -172,7 +193,7 @@ def process_document(path: str, sha: str, cache_dir: str) -> list[dict]:
         doc = DoclingDocument.load_from_json(cache)
     else:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        doc = _convert(converter, Path(path), cache.with_suffix(".progress"))
+        doc = _convert(converter, Path(path), cache.with_suffix(".progress"), groq_key)
         part = cache.with_suffix(".part")
         doc.save_as_json(part, image_mode=ImageRefMode.PLACEHOLDER)
         os.replace(part, cache)
@@ -257,17 +278,20 @@ class Indexer:
         self._wake.set()
 
     def transcription(self) -> dict | None:
-        """Laufende Transkription für /api/status: Datei, erledigter Anteil, geschätzte Restzeit in Sekunden."""
+        """Laufende Transkription für /api/status: Datei, erledigter Anteil, geschätzte Restzeit in Sekunden,
+        bei Groq auch, wie lange Félix wegen des Rate-Limits wartet."""
         current = self.current
         if current is None:
             return None
         try:
-            share = float(current["progress"].read_text())
-        except (OSError, ValueError):  # Kindprozess hat noch nichts geschrieben
-            share = 0.0
+            state = json.loads(current["progress"].read_text())
+        except (OSError, ValueError):  # Kindprozess hat noch nichts geschrieben (oder schreibt gerade)
+            state = {"anteil": 0.0}
+        share = float(state["anteil"])
         elapsed = time.monotonic() - current["started"]
         rest = round(elapsed * (1 - share) / share) if share >= 0.02 else None  # vorher wäre die Schätzung geraten
-        return {"file_id": current["file_id"], "name": current["name"], "anteil": share, "rest_s": rest}
+        return {"file_id": current["file_id"], "name": current["name"], "anteil": share, "rest_s": rest,
+                "groq": current["groq"], "wartet_s": state.get("wartet_s")}
 
     def reindex_all(self) -> None:
         """Nach Wechsel des Embedding-Modells: Index leeren, alles neu einbetten (Docling-Cache spart das Lesen)."""
@@ -322,14 +346,21 @@ class Indexer:
     def _index_file(self, conn, file_id: int) -> tuple[int, str | None]:
         """(gelesene Seiten, Fehlercode für die Nutzungsdaten oder None)."""
         try:
-            _, path = Store(conn, self.root).file(file_id)
+            row, path = Store(conn, self.root).file(file_id)
             generation = self.index.generation
             sha = file_sha256(path)
             progress = self.cache_dir / f"{sha}.progress"
+            extra = {}  # nur wenn sie diese Aufnahme ausdrücklich über Groq abschreiben lassen will
+            if row["transcribe_with"] == "groq" and path.suffix.lower() in MEDIA:
+                from . import groq
+
+                if not (key := groq.api_key(conn)):
+                    raise IndexingError("Für Groq fehlt der API-Schlüssel (Einstellungen → Aufnahmen). Oder „Doch lokal abschreiben“.")
+                extra["groq_key"] = key
             if path.suffix.lower() in MEDIA and not (self.cache_dir / f"{sha}.json").exists():
-                self.current = {"file_id": file_id, "name": path.name, "progress": progress, "started": time.monotonic()}
+                self.current = {"file_id": file_id, "name": path.name, "progress": progress, "started": time.monotonic(), "groq": bool(extra)}
             try:
-                chunks = self._pool().submit(process_document, str(path), sha, str(self.cache_dir)).result()
+                chunks = self._pool().submit(process_document, str(path), sha, str(self.cache_dir), **extra).result()
             finally:
                 self.current = None
                 progress.unlink(missing_ok=True)

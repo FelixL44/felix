@@ -7,12 +7,12 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import fach
+from . import fach, groq
 from .db import connect
 from .indexing import document_pages
 from .search import search as hybrid_search
 from .search import suggest
-from .storage import INBOX, Conflict, Store, UserError, status_for
+from .storage import INBOX, MEDIA, Conflict, Store, UserError, status_for
 
 router = APIRouter(prefix="/api")
 
@@ -165,6 +165,29 @@ def retry(file_id: int, request: Request, s: Store = Depends(store)):
     row, _ = s.file(file_id)
     with s.conn:
         s.conn.execute("UPDATE files SET status = ?, error = NULL WHERE id = ?", (status_for(row["name"]), file_id))
+    request.app.state.indexer.wake()
+    return {"ok": True}
+
+
+class TranscriptionIn(BaseModel):
+    groq: bool
+
+
+@router.put("/files/{file_id}/transcription")
+def transcription(file_id: int, body: TranscriptionIn, request: Request, s: Store = Depends(store)):
+    """Aufnahme lokal (Standard) oder auf ihren ausdrücklichen Wunsch über Groq abschreiben; nur solange sie wartet."""
+    row, path = s.file(file_id)
+    if path.suffix.lower() not in MEDIA:
+        raise UserError("Nur Aufnahmen werden abgeschrieben.")
+    if body.groq and not groq.api_key(s.conn):
+        raise UserError("Bitte zuerst unter Einstellungen → Aufnahmen einen Groq-Schlüssel eintragen.")
+    with s.conn:  # nur wartende oder fehlgeschlagene: was schon läuft, läuft weiter wie gewählt
+        changed = s.conn.execute(
+            "UPDATE files SET transcribe_with = ?, status = 'pending', error = NULL WHERE id = ? AND status IN ('pending', 'error')",
+            ("groq" if body.groq else None, file_id),
+        ).rowcount
+    if not changed:
+        raise Conflict("Die Aufnahme wird schon abgeschrieben oder ist fertig.")
     request.app.state.indexer.wake()
     return {"ok": True}
 

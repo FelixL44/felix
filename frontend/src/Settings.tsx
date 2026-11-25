@@ -266,6 +266,8 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
         </fieldset>
       </Section>
 
+      <Recordings settings={settings} onSaved={onSaved} />
+
       <Privacy settings={settings} onSaved={onSaved} />
 
       <Section title="Deine Daten">
@@ -281,6 +283,53 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
   )
 }
 
+/** Groq-Schlüssel: nur dann gibt es bei wartenden Aufnahmen „Mit Groq abschreiben“ (Standard bleibt lokal). */
+function Recordings({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+  const [key, setKey] = useState('')
+  const [message, setMessage] = useState('')
+  const save = (value: string) =>
+    send<Settings>('PUT', '/settings', { groq_api_key: value }).then(
+      (s) => {
+        onSaved(s)
+        setKey('')
+        setMessage(value ? 'Gespeichert.' : 'Entfernt.')
+      },
+      (e) => setMessage((e as Error).message),
+    )
+
+  return (
+    <Section title="Aufnahmen">
+      <p>Vorlesungsaufnahmen schreibt Félix auf diesem Laptop ab. Das dauert etwa so lange wie die Aufnahme und bleibt privat.</p>
+      <p className="text-gray-600">
+        Für eigene Aufnahmen, z. B. wenn du mit Freundinnen lernst, kannst du einzelne Dateien stattdessen von Groq abschreiben lassen: viel schneller, aber
+        die Aufnahme geht dafür ins Internet (USA), und alle darauf müssen einverstanden sein. Dafür brauchst du einen kostenlosen Schlüssel von
+        console.groq.com (unter „Data Controls“ am besten „Zero Data Retention“ einschalten). Danach erscheint bei wartenden Aufnahmen „Mit Groq
+        abschreiben“.
+      </p>
+      <Field label="Groq-API-Schlüssel">
+        <div className="flex gap-2">
+          <input
+            type="password"
+            className={field}
+            value={key}
+            placeholder={settings.groq_api_key_set ? 'gespeichert (zum Ändern neu eingeben)' : 'gsk_…'}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <button className={button} disabled={!key.trim()} onClick={() => save(key.trim())}>
+            Speichern
+          </button>
+          {settings.groq_api_key_set && (
+            <button className={button} onClick={() => save('')}>
+              Entfernen
+            </button>
+          )}
+        </div>
+      </Field>
+      {message && <p role="status" className="text-sm text-gray-600">{message}</p>}
+    </Section>
+  )
+}
+
 function Privacy({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
   const [events, setEvents] = useState<TrackedEvent[] | null>(null)
   useEffect(() => {
@@ -290,7 +339,10 @@ function Privacy({ settings, onSaved }: { settings: Settings; onSaved: (s: Setti
 
   return (
     <Section title="Datenschutz">
-      <p>Deine Unterlagen, Mitschriften, Fragen und Antworten verlassen diesen Laptop nie.</p>
+      <p>
+        Deine Unterlagen, Mitschriften, Fragen und Antworten verlassen diesen Laptop nie.
+        {settings.groq_api_key_set && ' Einzige Ausnahme: Aufnahmen, die du selbst „Mit Groq abschreiben“ lässt.'}
+      </p>
       <label className="flex items-start gap-3">
         <input
           type="checkbox"

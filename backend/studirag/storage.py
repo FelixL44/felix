@@ -104,7 +104,7 @@ class Store:
             "inbox": self.inbox_id(),
             "folders": [dict(r) for r in self.conn.execute("SELECT id, parent_id, name, chat_model, fach FROM folders")],
             "files": [
-                dict(r) for r in self.conn.execute("SELECT id, folder_id, name, size, status, error FROM files")
+                dict(r) for r in self.conn.execute("SELECT id, folder_id, name, size, status, error, transcribe_with FROM files")
             ],
         }
 

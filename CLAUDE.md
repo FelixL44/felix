@@ -2,7 +2,7 @@
 
 Die App heißt für Nutzerinnen **Félix.** („Félix“ in #7845CC, „.“ in #00F5D4; im Fließtext „Félix“ ohne Punkt). Intern bleiben Paket `studirag`, Datenordner `~/StudiRAG`, `STUDIRAG_*`-Variablen und Header `X-Studirag`, damit vorhandene Daten weiter funktionieren.
 
-Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“).
+Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“), und eigene Aufnahmen an Groq, nur pro Datei auf ihren Klick (siehe „Aufnahmen über Groq“; Vorlesungen nie).
 
 - Entwickelt wird **nur mit Testdaten** unter `testdata/` (selbst erzeugt oder Open Access mit CC-BY). Nie nach echten Unterlagen fragen.
 - Zielrechner: MacBook Pro 2019, Intel i9, 16 GB, Safari. Entwicklungsrechner: Apple Silicon (M5).
@@ -45,7 +45,7 @@ backend/studirag/   main.py (App, Middleware, Start), api.py (Routen), storage.p
                     settings.py (Einstellungen + Verbindungstest), chat.py (Chats, Prompt, Streaming),
                     cards.py (Karteikarten), glossary.py (Glossar), quiz.py („Frag mich ab“),
                     jobs.py (Hintergrundaufträge ans Modell + gemeinsame Helfer für Karten/Glossar),
-                    notebooks.py (Arbeitsplätze im Modul, Quellen-/Notizverknüpfungen), youtube.py (gezielter Untertitelimport),
+                    notebooks.py (Arbeitsplätze im Modul, Quellen-/Notizverknüpfungen), youtube.py (gezielter Untertitelimport), groq.py (eigene Aufnahmen über Groq abschreiben, nur pro Datei),
                     onboarding.py (Einrichtung in der App: Ollama-Status, Modelle laden mit Fortschritt),
                     telemetry.py (anonyme Nutzungsdaten: Positivliste EVENTS, Tracker, Systeminfo)
 backend/tests/      pytest; conftest: Netzsperre für alle Tests, Papierkorb → Temp-Ordner, Fake-Embeddings, Docling im Testprozess
@@ -272,6 +272,17 @@ Nichts committen, bis der Auftraggeber es sagt.
 - **Modell** lädt `--setup` mit (~1,6 GB). Fehlt es, bekommt nur die Aufnahme einen Fehler, der Rest liest weiter.
 - Gemessen (M5, nur CPU): turbo 3,1× Echtzeit, 1 GB RAM; small 4×, verhörte Namen. Testaufnahme `testdata/Entwicklungspsychologie/Vorlesungsaufnahmen/VL04_Fremde_Situation.m4a` per `say -v Anna` (Inhalte, die nicht auf den Folien stehen). i9 ungemessen.
 
+### Aufnahmen über Groq (25.11.2026)
+
+Wunsch des Auftraggebers: eigene Aufnahmen (z. B. 2 h Lernen mit einem Freund) schnell in der Cloud abschreiben, Vorlesungen weiter lokal. Bewusste, eng begrenzte Ausnahme von „nichts verlässt den Rechner“.
+
+- **Standard bleibt lokal, Groq nur pro Datei**: `files.transcribe_with = 'groq'` (Migration), gesetzt über `PUT /api/files/{id}/transcription {groq}`, nur solange die Aufnahme wartet oder einen Fehler hat (bedingtes UPDATE, sonst 409). Oberfläche: „Mit Groq abschreiben“ erscheint bei wartenden Aufnahmen nur mit gespeichertem Schlüssel, davor Bestätigungsdialog (USA, alle auf der Aufnahme einverstanden, keine Vorlesungen); „Doch lokal abschreiben“ macht es rückgängig. Kein globaler Schalter, damit nie aus Versehen eine Vorlesung hinausgeht.
+- **Schlüssel** `settings.groq_api_key` (Einstellungen → Aufnahmen), nie zurückgegeben (`groq_api_key_set`), "" entfernt ihn. `groq.api_key(conn)` liest ihn per SQL, weil settings.py api.py importiert. Fehlt er bei einer markierten Datei → Fehler an der Datei, nicht still lokal.
+- **Ablauf** (`groq.py`, im Lese-Kindprozess statt Whisper): Audio per faster-whisper/PyAV auf 16 kHz mono, Stücke von ~10 min an der leisesten Zehntelsekunde ±30 s um die Marke (kein halbes Wort, keine Überlappung nötig), je Stück FLAC (gemessen ~1,2 MB/min, höchstens 1,9 MB/min → < 25 MB), `whisper-large-v3`, `verbose_json`, Zeiten um den Stückanfang verschoben, dann dasselbe Markdown wie lokal. httpx mit `trust_env=False`, ohne Weiterleitungen, nur `https://api.groq.com/openai/v1/audio/transcriptions`. 429 → `retry-after` abwarten (höchstens 1 h am Stück), Status zeigt „Groq-Limit, warte …“; 401/403, Netzfehler, sonstige Fehler → feste deutsche Meldungen ohne Antworttext von Groq.
+- **Fortschritt** jetzt als JSON in `cache/<sha>.progress` (`anteil`, `wartet_s`), auch lokal; `/api/status.transcribing` hat zusätzlich `groq` und `wartet_s`.
+- **Limits laut Groq-Doku** (gelesen 25.11.2026): 25 MB pro Anfrage im Free-Tier (100 MB Dev); Rate-Limits der Developer-Tabelle 20 Anfragen/min, 2.000/Tag, 7.200 Audiosekunden/h (≈ 2 h), 28.800/Tag (≈ 8 h); Free-Werte nicht genannt (im Konto unter /settings/limits). **Daten** (console.groq.com/docs/your-data): standardmäßig nichts gespeichert, außer Protokollen für Zuverlässigkeit/Missbrauch bis 30 Tage (auch für `/audio/transcriptions`), gespeichert in den USA (GCP); „Zero Data Retention“ für alle Kunden unter Data Controls abschaltbar (der Hinweis steht in den Einstellungen). Zu Training mit Kundendaten sagt die Seite nichts.
+- **Tests** (`test_groq.py`): httpx.MockTransport statt Netz (Sperre bleibt): Schnittstellen, FLAC < 25 MB im schlimmsten Fall, nur api.groq.com mit Bearer, Versatz der Zeiten, 429-Warten, Fehlermeldungen ohne Groq-Text, Wahl nur pro Datei, Schlüssel nie in `/api/settings`. Ein echter Aufruf an Groq ist nicht getestet (kein Schlüssel). Statistik bewusst unverändert.
+
 ### Fachmodelle (feat/fachmodelle, 20.11.2026)
 
 Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Félix wählbar als „Jura-Modell“ usw. Lernprojekt des Auftraggebers; Fine-Tuning ändert Verhalten/Fachsprache, nicht Wissen (Wissen kommt weiter aus der Suche, später ggf. ein Hintergrund-Index je Fach, z. B. BGB).
@@ -292,5 +303,5 @@ Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Fé
 ## Konventionen
 
 - Oberfläche und Fehlermeldungen auf Deutsch, verständlich für Nicht-Techniker (`UserError`/`NotFound`/`Conflict` → HTTP 400/404/409 mit `detail`).
-- Keine CDNs, keine Webfonts. Modelle nur auf localhost; zusätzlich gezielter YouTube-Untertitelabruf nach „Importieren“ und mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie lokale Inhalte).
+- Keine CDNs, keine Webfonts. Modelle nur auf localhost; zusätzlich gezielter YouTube-Untertitelabruf nach „Importieren“ und mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie lokale Inhalte); einzelne eigene Aufnahmen an api.groq.com nach „Mit Groq abschreiben“ + Bestätigung (nur aus dem Lese-Kindprozess, ohne Proxies/Weiterleitungen).
 - Server lauscht nur auf `127.0.0.1:8765` (`STUDIRAG_PORT` überschreibt den Port).

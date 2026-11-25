@@ -26,12 +26,13 @@ type Props = {
   chatWithFile: (file: FileItem) => void
   notify: (text: string) => void
   openNotes: (file: { id: number; name: string }, slides: FileItem | null, slideFiles: FileItem[]) => void
+  groqReady: boolean // Groq-Schlüssel eingetragen: dann gibt es „Mit Groq abschreiben“
 }
 
 const duration = (minutes: number) =>
   minutes < 90 ? `${minutes} Minuten` : `${(minutes / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Stunden`
 
-export function Files({ tree, module, run, upload, openFile, chatWithFile, notify, openNotes }: Props) {
+export function Files({ tree, module, run, upload, openFile, chatWithFile, notify, openNotes, groqReady }: Props) {
   const [open, setOpen] = useState(new Set<number>())
   const { ask, dialog } = useDialog()
 
@@ -92,6 +93,20 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     chat: chatWithFile,
     write: (file) => openNotes(file, null, slideFiles),
     retry: (file) => run(() => send('POST', `/files/${file.id}/retry`)),
+    groqReady,
+    async transcription(file, groq) {
+      if (
+        groq &&
+        (await ask({
+          title: `„${file.name}“ mit Groq abschreiben?`,
+          message:
+            'Die Aufnahme wird dafür ins Internet an Groq (USA) geschickt. Das ist viel schneller, aber nur für eigene Aufnahmen gedacht, z. B. wenn du mit Freundinnen lernst, und alle auf der Aufnahme müssen einverstanden sein. Vorlesungen bitte nicht: die schreibt Félix auf deinem Laptop ab.',
+          confirm: 'An Groq schicken',
+        })) === null
+      )
+        return
+      await run(() => send('PUT', `/files/${file.id}/transcription`, { groq }))
+    },
     async summarize(file) {
       await run(async () => {
         const { parts } = await api<{ parts: number }>(`/summaries/parts/${file.id}`)

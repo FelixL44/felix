@@ -2,11 +2,11 @@ import type { Sound } from './reward'
 
 export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null; fach: string | null }
 export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
-export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null }
+export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null; transcribe_with?: 'groq' | null }
 export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] } // inbox: Ordner „Eingang“, kein Modul
 export type Kind = 'folder' | 'file'
 export type Upload = { file: File; path: string }
-export type Transcribing = { file_id: number; name: string; anteil: number; rest_s: number | null }
+export type Transcribing = { file_id: number; name: string; anteil: number; rest_s: number | null; groq?: boolean; wartet_s?: number | null }
 export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null; transcribing?: Transcribing | null }
 
 /** Vorlesungsaufnahmen (wie storage.MEDIA); ihre „Seite“ ist Minute + 1 */
@@ -29,6 +29,7 @@ export type Settings = {
   ollama_url: string
   openai_url: string
   openai_api_key_set: boolean
+  groq_api_key_set: boolean
   chat_model: string
   cards_model: string
   embed_model: string

@@ -8,6 +8,8 @@ export type Actions = {
   openFile: (f: FileItem) => void
   chat: (f: FileItem) => void
   retry: (f: FileItem) => void
+  groqReady: boolean
+  transcription: (f: FileItem, groq: boolean) => void // Aufnahme lokal oder über Groq abschreiben
   makeCards: (f: FileItem) => void
   summarize: (f: FileItem) => void
   write: (f: FileItem) => void
@@ -112,6 +114,7 @@ const BADGES: Record<FileStatus, { text: string; className: string } | null> = {
 
 function FileRow({ file, depth, actions }: { file: FileItem; depth: number; actions: Actions }) {
   const badge = BADGES[file.status]
+  const waiting = isMedia(file.name) && (file.status === 'pending' || file.status === 'error') // Wahl lokal/Groq nur vor dem Abschreiben
   return (
     <li>
       <div
@@ -132,12 +135,17 @@ function FileRow({ file, depth, actions }: { file: FileItem; depth: number; acti
           {badge && (
             <span className={`tag mt-[3px] shrink-0 ${badge.className}`}>
               {file.status === 'processing' && isMedia(file.name) ? 'wird abgeschrieben …' : badge.text}
+              {file.transcribe_with === 'groq' && file.status !== 'error' ? ' (Groq)' : ''}
             </span>
           )}
           <span className="ml-auto shrink-0 pl-3 font-mono text-xs text-gray-500">{formatSize(file.size)}</span>
         </button>
         <RowActions>
           {file.status === 'error' && <RowButton onClick={() => actions.retry(file)}>Erneut versuchen</RowButton>}
+          {waiting && file.transcribe_with !== 'groq' && actions.groqReady && (
+            <RowButton onClick={() => actions.transcription(file, true)}>Mit Groq abschreiben</RowButton>
+          )}
+          {waiting && file.transcribe_with === 'groq' && <RowButton onClick={() => actions.transcription(file, false)}>Doch lokal abschreiben</RowButton>}
           {file.status === 'done' && <RowButton onClick={() => actions.chat(file)}>Mit dieser Datei chatten</RowButton>}
           {file.status === 'done' && <RowButton onClick={() => actions.makeCards(file)}>Karteikarten</RowButton>}
           {file.status === 'done' && <RowButton onClick={() => actions.summarize(file)}>Lernzusammenfassung erstellen</RowButton>}

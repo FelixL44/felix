@@ -1,5 +1,6 @@
 """Warteschlange, Status und Index-Pflege. Docling ist hier durch eine Attrappe ersetzt (schnell)."""
 
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -193,7 +194,7 @@ def test_recording_becomes_markdown_with_a_heading_per_minute(monkeypatch, tmp_p
     progress = tmp_path / "x.progress"
     text = indexing.transcribe(tmp_path / "VL04.m4a", progress)
     assert text == "# VL04\n\n## Zeit 00:00:00\n\nGuten Morgen. Heute: Bindung.\n\n## Zeit 00:01:00\n\nCortisol steigt.\n"
-    assert progress.read_text() == "1.000"
+    assert json.loads(progress.read_text()) == {"anteil": 1, "wartet_s": None}
 
 
 def test_recording_without_speech_or_unreadable_is_an_error(monkeypatch, tmp_path):
@@ -217,7 +218,7 @@ def test_recordings_wait_behind_other_files_and_show_progress(client, monkeypatc
         order.append(Path(path).name)
         if path.endswith(".m4a"):
             Path(cache_dir).mkdir(parents=True, exist_ok=True)
-            (Path(cache_dir) / f"{sha}.progress").write_text("0.5")
+            (Path(cache_dir) / f"{sha}.progress").write_text('{"anteil": 0.5, "wartet_s": null}')
             seen.append(client.get("/api/status").json()["transcribing"])
         return [{"page": 1, "heading": "Zeit 00:00:00", "text": "x"}]
 

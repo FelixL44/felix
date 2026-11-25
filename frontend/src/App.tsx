@@ -317,10 +317,15 @@ export default function App() {
         {transcribing && (
           <div className="smallcaps px-5 pt-3 text-gray-600" role="status">
             <span className="block truncate" title={transcribing.name}>
-              Schreibe {transcribing.name} ab
+              Schreibe {transcribing.name} ab{transcribing.groq ? ' (Groq)' : ''}
             </span>
             <span className="block">
-              {Math.round(transcribing.anteil * 100)} % · {transcribing.rest_s === null ? 'schätze die Dauer …' : `noch etwa ${roughly(transcribing.rest_s)}`}
+              {Math.round(transcribing.anteil * 100)} % ·{' '}
+              {transcribing.wartet_s
+                ? `Groq-Limit, warte ${roughly(transcribing.wartet_s)}`
+                : transcribing.rest_s === null
+                  ? 'schätze die Dauer …'
+                  : `noch etwa ${roughly(transcribing.rest_s)}`}
             </span>
             <span
               className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-200"
@@ -401,6 +406,7 @@ export default function App() {
                   setView('chat')
                 }}
                 openNotes={(file, slides, slideFiles) => setWriting({ file, slides, slideFiles })}
+                groqReady={settings?.groq_api_key_set ?? false}
               />
             ) : (
               <div className="mx-auto mt-24 max-w-md text-center text-gray-600">
