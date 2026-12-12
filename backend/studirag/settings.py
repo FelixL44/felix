@@ -204,14 +204,7 @@ def problems(s: dict) -> list[dict]:
         found.append(_missing(s["chat_model"], "Das Chat-Modell"))
     elif s["provider"] == "ollama":
         try:
-            if Ollama(s).thinks(s["chat_model"]):
-                found.append(
-                    {
-                        "title": f"„{s['chat_model']}“ denkt vor jeder Antwort nach",
-                        "help": "Die Antworten sind dann oft gründlicher, kommen aber deutlich später, auf älteren Laptops "
-                        "erst nach Minuten. Für schnelle Antworten ein Modell ohne Denkmodus wählen, z. B. qwen2.5:7b.",
-                    }
-                )
+            Ollama(s).thinks(s["chat_model"])  # Denkmodelle laufen ohne Denken (providers.chat_stream); prüft Cloud-Modelle
         except ProviderError as e:  # z. B. Cloud-Modell: dann sendet Vivi damit nichts
             found.append({"title": f"„{s['chat_model']}“ kann Vivi nicht verwenden", "help": str(e)})
     elif s["provider"] == "openai":
