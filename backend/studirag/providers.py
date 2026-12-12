@@ -177,13 +177,15 @@ class Ollama:
         return "thinking" in info.get("capabilities", [])
 
     def chat_stream(self, model: str, messages: list[dict]) -> Iterator[str]:
+        self.thinks(model)  # bricht bei Cloud-Modellen ab, bevor Inhalte rausgehen
         body = {
             "model": model,
             "messages": messages,
             "stream": True,
-            # Denkmodelle schreiben ihre Gedanken sonst in die Antwort (qwen3:4b tut das sogar mit think=false).
-            # Mit think=true kommen sie in einem eigenen Feld, das unten verworfen wird.
-            "think": self.thinks(model),
+            # Nie denken lassen: Ollama 0.40 hält sich bei qwen3.5 sauber an think=false (keine Gedanken in der Antwort,
+            # 77 statt 747 Tokens, 12.12.2026). Bis dahin stand hier think=true, weil qwen3:4b unter älterem Ollama
+            # seine Gedanken trotz false in die Antwort schrieb; ein trotzdem geliefertes „thinking“ wird unten verworfen.
+            "think": False,
             "keep_alive": "30m",  # Modell bleibt geladen; Neuladen kostet auf dem Intel-Mac viele Sekunden
             "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},
         }
@@ -230,11 +232,12 @@ class Ollama:
 
     def complete_json(self, model: str, messages: list[dict], schema: dict) -> dict:
         """Antwort im vorgegebenen JSON-Schema (Ollama erzwingt das Format beim Erzeugen)."""
+        self.thinks(model)  # bricht bei Cloud-Modellen ab, bevor Inhalte rausgehen
         body = {
             "model": model,
             "messages": messages,
             "stream": False,
-            "think": self.thinks(model),
+            "think": False,  # wie chat_stream
             "format": schema,
             "keep_alive": "30m",
             "options": {"temperature": self.settings["temperature"], "num_ctx": self.settings["num_ctx"]},

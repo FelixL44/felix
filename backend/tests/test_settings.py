@@ -5,7 +5,7 @@ import pytest
 from conftest import upload
 from studirag import settings
 from studirag.db import connect
-from studirag.providers import Ollama, OpenAICompatible
+from studirag.providers import Ollama
 from studirag.search import Index
 from studirag.settings import DEFAULTS
 
@@ -154,16 +154,6 @@ def test_real_ollama_streams_and_hides_embedding_models():
 
 @pytest.mark.slow
 @needs_ollama
-def test_real_openai_compatible_server_streams():
-    """Ollama spricht unter /v1 auch das OpenAI-Protokoll, so lässt sich der zweite Provider lokal testen."""
-    server = OpenAICompatible({**DEFAULTS, "openai_url": "http://127.0.0.1:11434/v1"})
-    assert any(m.startswith(CHAT_MODEL) for m in server.list_models())
-    text = "".join(server.chat_stream(CHAT_MODEL, [{"role": "user", "content": "Antworte nur mit dem Wort: Hallo"}]))
-    assert "hallo" in text.lower()
-
-
-@pytest.mark.slow
-@needs_ollama
 def test_real_ollama_reports_missing_model():
     from studirag.providers import ProviderError
 
@@ -172,8 +162,8 @@ def test_real_ollama_reports_missing_model():
 
 
 
-def test_thinking_models_get_their_thoughts_hidden(monkeypatch):
-    """qwen3 & Co. schreiben Gedanken sonst in die Antwort; mit think=true kommen sie getrennt und werden verworfen."""
+def test_thinking_models_answer_without_thinking(monkeypatch):
+    """Denkmodelle (qwen3.5 & Co.) laufen mit think=false; liefert Ollama trotzdem ein „thinking“, wird es verworfen."""
     from studirag import providers
 
     sent = {}
@@ -196,17 +186,17 @@ def test_thinking_models_get_their_thoughts_hidden(monkeypatch):
     monkeypatch.setattr(providers, "_open_stream", fake_open)
     monkeypatch.setattr(providers.Ollama, "thinks", lambda self, model: True)
     text = "".join(Ollama(DEFAULTS).chat_stream("qwen3:4b", [{"role": "user", "content": "?"}]))
-    assert sent["think"] is True and text == "Ab acht Monaten [1]."
+    assert sent["think"] is False and text == "Ab acht Monaten [1]."
 
 
+# Den Provider „openai“ gegen Ollamas /v1 zu testen geht seit der Sicherheitsprüfung (21.11.2026) nicht mehr: er lehnt
+# Ollamas Port ab (test_session_security). Sein Streaming und JSON prüft test_providers mit einem nachgebauten Server.
 @pytest.mark.slow
 @needs_ollama
-@pytest.mark.parametrize("server", ["ollama", "openai"])
-def test_real_models_answer_in_the_card_schema(server):
+def test_real_models_answer_in_the_card_schema():
     from studirag.cards import SCHEMA
 
-    settings = {**DEFAULTS, "openai_url": "http://127.0.0.1:11434/v1"}
-    provider = Ollama(settings) if server == "ollama" else OpenAICompatible(settings)
+    provider = Ollama(DEFAULTS)
     messages = [
         {"role": "system", "content": "Erstelle genau 1 Karteikarte aus dem Abschnitt."},
         {"role": "user", "content": "[1] Skript.pdf, S. 2\nObjektpermanenz entwickelt sich ab etwa acht Monaten."},

@@ -15,3 +15,6 @@ backend/studirag/fach/
 # API-Schlüssel (training/.env für die Testfragen mit Haiku)
 .env
 .archify/
+Pixel Sprites Vivi.zip
+# Trainingsdaten Antwortstil (training/trainingsdaten_stil.py): Wikipedia/germanrag-Cache und Musterantworten
+training/.stil/
