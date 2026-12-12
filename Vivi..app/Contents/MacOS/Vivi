@@ -1,0 +1,12 @@
+#!/bin/bash
+# Startet Vivi. im eigenen Fenster. Die App muss in ihrem Ordner bleiben; fürs Dock einfach hineinziehen.
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+APP="$ROOT/backend/.venv/bin/studirag"
+if [ ! -x "$APP" ]; then
+  osascript -e 'display dialog "Vivi ist noch nicht eingerichtet. Bitte zuerst „Einrichten.command“ im selben Ordner doppelklicken." buttons {"OK"} default button 1 with title "Vivi." with icon caution'
+  exit 1
+fi
+open -ga Ollama 2>/dev/null
+mkdir -p "$HOME/Library/Logs"
+# exec: derselbe Prozess bleibt mit der App verbunden (Name und Symbol im Dock)
+exec "$APP" --window >>"$HOME/Library/Logs/Vivi.log" 2>&1

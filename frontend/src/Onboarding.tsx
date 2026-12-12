@@ -3,7 +3,7 @@ import { api, send, type Settings, type SetupStatus } from './api'
 import type { LearnTab, View } from './App'
 
 export type Stage = 'hello' | 'consent' | 'setup' | 'tour'
-type Mood = 'happy' | 'idea' | 'party' | 'wink'
+type Mood = 'idle' | 'talk' | 'happy' | 'idea' | 'think' | 'nod' | 'surprised' | 'angry' | 'sad'
 type Props = {
   stage: Stage
   settings: Settings
@@ -15,9 +15,15 @@ type Props = {
 const primary = 'rounded-full bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50'
 const quiet = 'rounded-md px-3 py-2 text-gray-600 hover:bg-gray-100'
 
-/** Félix als Memoji (public/felix): happy = Begrüßung, idea = Tipp, wink = locker, party = geschafft. */
-export function Felix({ mood, className = 'h-20' }: { mood: Mood; className?: string }) {
-  return <img src={`/felix/${mood}.png`} alt="" draggable={false} className={`w-auto select-none ${className}`} />
+/** Vivi als Pixel-Figur (public/vivi, 64 px): animiertes GIF, bei „Bewegung reduzieren“ das erste Bild als Standbild.
+ *  Höhe nur in ganzen Vielfachen (h-16, h-32, h-48), sonst werden die Pixel ungleich breit. */
+export function Vivi({ mood, className = 'h-16' }: { mood: Mood; className?: string }) {
+  return (
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcSet={`/vivi/${mood}.png`} />
+      <img src={`/vivi/${mood}.gif`} alt="" draggable={false} className={`w-auto select-none [image-rendering:pixelated] ${className}`} />
+    </picture>
+  )
 }
 
 /** Beim ersten Start: Name, Einrichtung (Ollama, Modelle), Rundgang. Aus den Einstellungen ab „setup“ wiederholbar. */
@@ -39,7 +45,7 @@ export function Onboarding({ stage: first, settings, onSaved, go, onClose }: Pro
 
 function Modal({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4 pt-24">
+    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4 pt-32">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl">{children}</div>
     </div>
   )
@@ -51,8 +57,8 @@ function Hello({ settings, onSaved, next }: { settings: Settings; onSaved: (s: S
 
   return (
     <Modal label="Begrüßung">
-      <Felix mood="happy" className="mx-auto -mt-24 h-36" />
-      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Hallo! Ich bin Félix.</h2>
+      <Vivi mood="talk" className="mx-auto -mt-28 h-48" />
+      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Hallo! Ich bin Vivi.</h2>
       <p className="mt-3 text-center text-gray-700">
         Ich helfe dir, deine Unterlagen zu ordnen und mit ihnen zu lernen. Alles, was du mir gibst, bleibt auf deinem Laptop.
       </p>
@@ -127,7 +133,7 @@ function Consent({ name, onSaved, next }: { name: string; onSaved: (s: Settings)
   // Beide Knöpfe gleich gut sichtbar: Nein ist eine echte Wahl
   return (
     <Modal label="Nutzungsstatistik">
-      <Felix mood="idea" className="mx-auto -mt-24 h-36" />
+      <Vivi mood="idea" className="mx-auto -mt-28 h-48" />
       <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Darf ich anonym mitzählen?</h2>
       <p className="mt-3 text-gray-700">
         {name ? `${name}, ich` : 'Ich'} möchte besser werden. Dafür würde ich einmal am Tag eine anonyme Statistik verschicken, an PostHog
@@ -154,7 +160,7 @@ function Setup({ name, next, skip }: { name: string; next: () => void; skip: () 
   const [setup, setSetup] = useState<SetupStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Alle 2 s nachsehen: So merkt Félix von selbst, wenn Ollama läuft oder ein Modell fertig ist
+  // Alle 2 s nachsehen: So merkt Vivi von selbst, wenn Ollama läuft oder ein Modell fertig ist
   const poll = () => api<SetupStatus>('/setup').then(setSetup, (e) => setError(e.message))
   useEffect(() => {
     poll()
@@ -175,7 +181,7 @@ function Setup({ name, next, skip }: { name: string; next: () => void; skip: () 
   if (!setup)
     return (
       <Modal label="Einrichtung">
-        <Felix mood="idea" className="mx-auto -mt-24 h-36" />
+        <Vivi mood="idea" className="mx-auto -mt-28 h-48" />
         <p className="mt-4 text-center text-gray-700">{error ?? 'Ich schaue kurz nach, ob alles bereit ist …'}</p>
       </Modal>
     )
@@ -193,7 +199,7 @@ function Setup({ name, next, skip }: { name: string; next: () => void; skip: () 
 
   return (
     <Modal label="Einrichtung">
-      <Felix mood={ready ? 'party' : setup.ollama ? 'idea' : 'wink'} className="mx-auto -mt-24 h-36" />
+      <Vivi mood={ready ? 'happy' : setup.ollama ? 'think' : 'surprised'} className="mx-auto -mt-28 h-48" />
       <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">{ready ? 'Alles bereit!' : 'Kurz einrichten'}</h2>
       <p className="mt-3 text-gray-700">{say}</p>
 
@@ -279,14 +285,14 @@ const STEPS: Step[] = [
   {
     view: 'files',
     target: 'nav-files',
-    mood: 'happy',
+    mood: 'talk',
     text: () =>
       'Unter „Dateien“ ordnest du alles in Ordner wie Vorlesungsfolien, Paper und Notizen. Zieh Dateien einfach hinein, auch Vorlesungsaufnahmen: die schreibe ich ab. Ich lese alles im Hintergrund, unten links siehst du, wie weit ich bin.',
   },
   {
     view: 'chat',
     target: 'nav-chat',
-    mood: 'happy',
+    mood: 'talk',
     text: () =>
       'Im Chat beantworte ich deine Fragen, und zwar nur aus deinen Unterlagen. Die kleinen Zahlen hinter meinen Sätzen sind die Belege: Ein Klick öffnet die Datei genau an der Stelle. Dauert es dir zu lange, schalte oben den Schnellmodus ein.',
   },
@@ -308,7 +314,7 @@ const STEPS: Step[] = [
     view: 'learn',
     tab: 'cards',
     target: 'tab-quiz',
-    mood: 'wink',
+    mood: 'nod',
     text: () =>
       'Bei „Frag mich ab“ stelle ich dir Fragen zu deinen Unterlagen. Du wählst eine von vier Antworten oder antwortest in eigenen Worten, und ich sage dir, ob es stimmt.',
   },
@@ -322,13 +328,13 @@ const STEPS: Step[] = [
   {
     view: 'settings',
     target: 'nav-settings',
-    mood: 'happy',
+    mood: 'talk',
     text: () =>
       'Unter dem Zahnrad findest du die Einstellungen: hell oder dunkel, deinen Namen und welches Sprachmodell ich benutze. Dort kannst du diesen Rundgang auch noch einmal starten.',
   },
   {
     view: 'files',
-    mood: 'party',
+    mood: 'happy',
     text: (name) => `Das war's, ${name}! Leg jetzt dein erstes Modul an und zieh deine Unterlagen hinein. Ich freu mich drauf.`,
   },
 ]
@@ -357,7 +363,7 @@ function Tour({ name, go, done }: { name: string; go: Props['go']; done: () => v
   }, [done])
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Rundgang mit Félix" className="fixed inset-0 z-50">
+    <div role="dialog" aria-modal="true" aria-label="Rundgang mit Vivi" className="fixed inset-0 z-50">
       {rect ? (
         <div
           className="pointer-events-none absolute rounded-lg ring-4 ring-[#00F5D4] transition-all"
@@ -368,9 +374,9 @@ function Tour({ name, go, done }: { name: string; go: Props['go']; done: () => v
       )}
       <div className="absolute w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl bg-white p-5 shadow-xl transition-all" style={place(rect)}>
         <div className="flex items-center gap-3">
-          <Felix mood={step.mood} className="h-16 shrink-0" />
+          <Vivi mood={step.mood} className="h-16 shrink-0" />
           <div>
-            <p className="font-semibold">Félix</p>
+            <p className="font-semibold">Vivi</p>
             <p className="text-sm text-gray-500">
               {index + 1} von {STEPS.length}
             </p>

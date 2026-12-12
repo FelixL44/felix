@@ -1,4 +1,4 @@
-// Eigene Pixel-Icons im Stil von stripe.dev (gezeichnet für Félix, nicht übernommen).
+// Eigene Pixel-Icons im Stil von stripe.dev (gezeichnet für Vivi, nicht übernommen).
 // Jedes Icon ist ein Raster: „#“ = ein Pixel. So bleibt jedes Icon im Code les- und änderbar.
 export const ICONS = {
   folder: [

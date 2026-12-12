@@ -210,7 +210,7 @@ export function Notebooks({ tree, module, name, reloadTree, openFile, openSource
               </label>
               {adding === 'text' ? <textarea aria-label="Quellentext" required disabled={busy} maxLength={2_000_000} value={text} onChange={(e) => setText(e.target.value)} rows={7} className="w-full rounded border border-gray-300 p-2 text-sm" /> : <>
                 <label className="block text-sm">Video-Link<input type="url" required disabled={busy} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" className="mt-1 w-full rounded border border-gray-300 px-2 py-1" /></label>
-                <p className="text-xs text-gray-600">„Importieren“ verbindet Félix mit YouTube und ruft vorhandene Untertitel ab. Deine lokalen Unterlagen und Fragen werden dabei nicht gesendet. Anschließend bleibt die Verarbeitung lokal. Ohne verfügbare Untertitel ist kein Import möglich.</p>
+                <p className="text-xs text-gray-600">„Importieren“ verbindet Vivi mit YouTube und ruft vorhandene Untertitel ab. Deine lokalen Unterlagen und Fragen werden dabei nicht gesendet. Anschließend bleibt die Verarbeitung lokal. Ohne verfügbare Untertitel ist kein Import möglich.</p>
               </>}
             </>}
             <div className="flex flex-wrap gap-2">

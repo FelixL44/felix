@@ -7,7 +7,7 @@ Braucht Ollama mit bge-m3 und dem Chat-Modell. Nutzt den Index von eval_search.p
 Lauf angelegt) und ändert nur dessen Einstellungen, nie ~/StudiRAG. Jede Frage bekommt einen neuen Chat (keine Rückfragen).
 
 Gedacht für den Vergleich Basismodell ↔ Fachmodell (Fine-Tune): erst mit qwen2.5:7b messen, dann mit felix-jura:7b.
-Ein Fine-Tune darf die Regeln von Félix nicht verlernen (Belege [n], Deutsch, „nichts gefunden“ statt raten).
+Ein Fine-Tune darf die Regeln von Vivi nicht verlernen (Belege [n], Deutsch, „nichts gefunden“ statt raten).
 Ergebnis je Frage: testdata/.eval/answers-<modell>-<fragenliste>.json
 """
 
@@ -58,7 +58,7 @@ def ask(client: TestClient, question: str, folder_id: int | None = None) -> dict
             elif event["type"] == "token":
                 first = first or time.monotonic()
                 text += event["text"]
-            elif event["type"] == "restart":  # chinesische Schrift: Félix fängt einmal neu an
+            elif event["type"] == "restart":  # chinesische Schrift: Vivi fängt einmal neu an
                 restart, text = True, ""
             elif event["type"] == "error":
                 error = event["detail"]

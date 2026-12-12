@@ -43,7 +43,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         app.state.job_stop.clear()
         default_dir = Path.home() / "StudiRAG"
         if os.name == "posix" and data_dir == default_dir:
-            # Nur den Félix-eigenen Ordner ändern, nie einen frei gewählten Elternordner.
+            # Nur den Vivi-eigenen Ordner ändern, nie einen frei gewählten Elternordner.
             data_dir.mkdir(mode=0o700, exist_ok=True)
             fd = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
@@ -86,7 +86,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         session.publish(session_path, app.state.session_token)
         yield
         # Ein alter Token darf nach dem Beenden nichts mehr beweisen: wer ihn einmal abgefangen hat, könnte sich
-        # sonst beim nächsten Start als Félix ausgeben. Nur löschen, was noch von dieser Instanz stammt.
+        # sonst beim nächsten Start als Vivi ausgeben. Nur löschen, was noch von dieser Instanz stammt.
         try:
             if session_path.read_text() == app.state.session_token:
                 session_path.unlink()
@@ -97,7 +97,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         app.state.sender.stop()
         app.state.track.end_session()
 
-    app = FastAPI(title="Félix.", lifespan=lifespan)
+    app = FastAPI(title="Vivi.", lifespan=lifespan)
     app.state.session_token = session.new_secret()
     scope = session.new_secret()
     browser_cookie = session.new_secret()
@@ -163,11 +163,11 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         if path.startswith(f"/api/{scope}/"):
             cookie = request.cookies.get("felix", "")
             if not hmac.compare_digest(cookie.encode(), browser_cookie.encode()):
-                return JSONResponse({"detail": "Félix bitte erneut öffnen."}, status_code=401)
+                return JSONResponse({"detail": "Vivi bitte erneut öffnen."}, status_code=401)
             request.scope["path"] = "/api/" + path[len(f"/api/{scope}/"):]
             request.scope["raw_path"] = request.scope["path"].encode()
         elif (path == "/api" or path.startswith("/api/")) and not authenticated:
-            return JSONResponse({"detail": "Félix bitte über den Starter öffnen."}, status_code=401)
+            return JSONResponse({"detail": "Vivi bitte über den Starter öffnen."}, status_code=401)
         # Fremde Webseiten können per Formular an 127.0.0.1 posten, aber keine eigenen Header setzen (CSRF)
         if request.method not in ("GET", "HEAD") and request.headers.get("x-studirag") != "1":
             return JSONResponse({"detail": "Anfrage abgelehnt."}, status_code=403)
@@ -245,7 +245,7 @@ def run() -> None:
     while not server.started and not stopped.is_set():
         time.sleep(0.05)
     if not server.started:
-        raise SystemExit(f"Félix konnte nicht starten: Ein anderes Programm benutzt Port {PORT}.")
+        raise SystemExit(f"Vivi konnte nicht starten: Ein anderes Programm benutzt Port {PORT}.")
     try:
         if args.window:
             _open_window(url)  # blockiert, bis das Fenster geschlossen wird
@@ -262,7 +262,7 @@ def run() -> None:
 
 
 def _launch_code(url: str) -> str | None:
-    """Einmal-Code von einer schon laufenden, per Beweis echten Félix-Instanz; None = keine läuft."""
+    """Einmal-Code von einer schon laufenden, per Beweis echten Vivi-Instanz; None = keine läuft."""
     token = session.running_token(url, Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG"), PORT)
     if not token:
         return None
@@ -277,15 +277,15 @@ def _launch_code(url: str) -> str | None:
 def _open_window(url: str) -> None:
     import webview
 
-    if sys.platform == "darwin":  # Name in der Menüleiste „Félix.“ statt „Python“
+    if sys.platform == "darwin":  # Name in der Menüleiste „Vivi.“ statt „Python“
         try:
             from Foundation import NSBundle
 
             bundle = NSBundle.mainBundle()
-            (bundle.localizedInfoDictionary() or bundle.infoDictionary())["CFBundleName"] = "Félix."
+            (bundle.localizedInfoDictionary() or bundle.infoDictionary())["CFBundleName"] = "Vivi."
         except Exception:
             pass
     webview.settings["ALLOW_DOWNLOADS"] = True
-    webview.create_window("Félix.", url, width=1280, height=840, min_size=(900, 600))
+    webview.create_window("Vivi.", url, width=1280, height=840, min_size=(900, 600))
     # Windows (WinForms) braucht eine .ico-Datei, mit dem PNG stürzt das Fenster ab; icon.ico ist per Pillow aus icon.png erzeugt
     webview.start(icon=str(Path(__file__).with_name("icon.ico" if sys.platform == "win32" else "icon.png")))

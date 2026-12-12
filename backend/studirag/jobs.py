@@ -24,7 +24,7 @@ from .telemetry import error_code
 log = logging.getLogger("studirag.jobs")
 router = APIRouter(prefix="/api")
 _one_at_a_time = threading.Lock()
-INTERRUPTED = "Félix wurde beendet. Bereits erstellte Ergebnisse bleiben erhalten. Du kannst den Auftrag erneut versuchen."
+INTERRUPTED = "Vivi wurde beendet. Bereits erstellte Ergebnisse bleiben erhalten. Du kannst den Auftrag erneut versuchen."
 
 
 class JobInterrupted(UserError):

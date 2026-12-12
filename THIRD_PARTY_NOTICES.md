@@ -2,7 +2,7 @@
 
 Der Notebook-Arbeitsablauf orientiert sich an [Open Notebook](https://github.com/lfnovo/open-notebook),
 Referenzversion 1.15.1: Notebooks bündeln verknüpfte Quellen, eigene Notizen und Chats.
-Die Umsetzung verwendet die vorhandene Ablage, SQLite-Datenbank, Suche und Oberfläche von Félix.
+Die Umsetzung verwendet die vorhandene Ablage, SQLite-Datenbank, Suche und Oberfläche von Vivi.
 
 Open Notebook steht unter folgender Lizenz:
 

@@ -22,7 +22,7 @@ def test_defaults_and_secret_key(client):
     assert s["remote_warning"] is None and s["data_dir"].endswith("StudiRAG")
     assert s["theme"] == "system" and client.put("/api/settings", json={"theme": "dark"}).json()["theme"] == "dark"
     assert s["sound"] == "retro" and client.put("/api/settings", json={"sound": "off"}).json()["sound"] == "off"
-    assert s["user_name"] == "" and s["onboarded"] is False  # Félix begrüßt beim ersten Start
+    assert s["user_name"] == "" and s["onboarded"] is False  # Vivi begrüßt beim ersten Start
 
     client.put("/api/settings", json={"openai_api_key": "geheim-123"})
     s = client.get("/api/settings").json()

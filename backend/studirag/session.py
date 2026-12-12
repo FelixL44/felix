@@ -33,7 +33,7 @@ def new_secret() -> str:
 
 
 def running_token(url: str, data_dir: Path, port: int) -> str | None:
-    """Token der laufenden Félix-Instanz, aber nur, wenn sie per Challenge beweist, dass sie ihn kennt.
+    """Token der laufenden Vivi-Instanz, aber nur, wenn sie per Challenge beweist, dass sie ihn kennt.
 
     Starter und Skripte senden den Token erst danach: ein fremder Prozess auf dem Port bekommt ihn nie.
     """

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* Félix-Design nach stripe.dev: neutrales Grau (#eaeaea / #1e1e1e), fast eckige Formen, flache Flächen,
-   Félix-Violett statt Blau, Mint (#00F5D4) als einziger greller Akzent (nur als Fläche, nie als Schrift auf Hell).
+/* Vivi-Design nach stripe.dev: neutrales Grau (#eaeaea / #1e1e1e), fast eckige Formen, flache Flächen,
+   Vivi-Violett statt Blau, Mint (#00F5D4) als einziger greller Akzent (nur als Fläche, nie als Schrift auf Hell).
    Die Komponenten benutzen weiter blue-/gray-Klassen; hier ändern sich nur die Werte dahinter. */
 @theme {
   --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
@@ -34,7 +34,7 @@
   --color-gray-900: #1e1e1e;
   --color-gray-950: #141414;
 
-  /* „blue“ ist Félix-Violett (#7845CC = 600) */
+  /* „blue“ ist Vivi-Violett (#7845CC = 600) */
   --color-blue-50: #f3eefb;
   --color-blue-100: #e6dcf7;
   --color-blue-200: #cfbbf0;
@@ -70,7 +70,7 @@
   white-space: nowrap;
 }
 
-/* Radio, Checkbox, Schieberegler in Félix-Violett statt System-Blau */
+/* Radio, Checkbox, Schieberegler in Vivi-Violett statt System-Blau */
 :root {
   accent-color: var(--color-blue-600);
 }

@@ -53,7 +53,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState(false)
-  const [feedback, setFeedback] = useState<Question | null>(null) // Félix fragt nach
+  const [feedback, setFeedback] = useState<Question | null>(null) // Vivi fragt nach
   const [answering, setAnswering] = useState(false) // Chat-Antwort läuft
   const { ask, dialog } = useDialog()
   const lastCounts = useRef('')
@@ -64,7 +64,7 @@ export default function App() {
     api<Settings>('/settings')
       .then((s) => {
         setSettings(s)
-        if (!s.onboarded) setOnboarding('hello') // erster Start: Félix stellt sich vor
+        if (!s.onboarded) setOnboarding('hello') // erster Start: Vivi stellt sich vor
         else if (s.telemetry === null) setOnboarding('consent') // nach einem Update: einmal nach der Statistik fragen
         else askFeedback('start')
       })
@@ -96,7 +96,7 @@ export default function App() {
             load()
           }
         })
-        .catch(() => setStatus({ counts: {}, problem: 'Die App antwortet nicht. Läuft Félix noch?' }))
+        .catch(() => setStatus({ counts: {}, problem: 'Die App antwortet nicht. Läuft Vivi noch?' }))
     poll()
     const timer = setInterval(poll, 2000)
     return () => clearInterval(timer)
@@ -133,7 +133,7 @@ export default function App() {
   const inboxCount = tree.files.filter((f) => f.folder_id === tree.inbox).length
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
 
-  /** Ob Félix jetzt nach Rückmeldung fragt, entscheidet das Backend (höchstens 1× pro Woche). */
+  /** Ob Vivi jetzt nach Rückmeldung fragt, entscheidet das Backend (höchstens 1× pro Woche). */
   function askFeedback(trigger: 'start' | 'runde') {
     send<{ question: Question | null }>('POST', '/feedback/prompt', { trigger }).then((r) => r.question && setFeedback(r.question), () => {})
   }
@@ -244,7 +244,7 @@ export default function App() {
       <aside className="flex w-64 shrink-0 flex-col border-r border-gray-300 bg-gray-50">
         {/* Georgia Pro, wo installiert (Microsoft-Schrift, darf nicht mitgeliefert werden); sonst das fast gleiche Georgia */}
         <h1 className="px-5 pt-4 pb-3 text-3xl font-bold" style={{ fontFamily: '"Georgia Pro", Georgia, serif' }}>
-          <span className="text-[#7845CC]">Félix</span>
+          <span className="text-[#7845CC]">Vivi</span>
           <span className="text-[#00F5D4]">.</span>
         </h1>
         <nav aria-label="Bereiche" className="mb-4 flex gap-0.5 px-3">
@@ -499,7 +499,7 @@ export default function App() {
           {...writing}
           onClose={() => {
             setWriting(null)
-            setNotice('Mitschrift gespeichert. Félix liest sie jetzt ein; danach findet der Chat sie, und unter „Lernen“ kannst du Karteikarten daraus erstellen.')
+            setNotice('Mitschrift gespeichert. Vivi liest sie jetzt ein; danach findet der Chat sie, und unter „Lernen“ kannst du Karteikarten daraus erstellen.')
             load()
           }}
         />

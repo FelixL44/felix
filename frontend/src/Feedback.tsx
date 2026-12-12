@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { track } from './api'
-import { Felix } from './Onboarding'
+import { Vivi } from './Onboarding'
 
 export type Question = 'geholfen' | 'genervt' | 'enttaeuscht'
 const TEXT: Record<Question, string> = {
   geholfen: 'Was hat dir diese Woche am meisten geholfen?',
   genervt: 'Was hat genervt?',
-  enttaeuscht: 'Wie enttäuscht wärst du, wenn es Félix nicht mehr gäbe?',
+  enttaeuscht: 'Wie enttäuscht wärst du, wenn es Vivi nicht mehr gäbe?',
 }
 const ANSWERS: [string, string][] = [
   ['sehr', 'Sehr enttäuscht'],
@@ -14,7 +14,7 @@ const ANSWERS: [string, string][] = [
   ['gar_nicht', 'Gar nicht'],
 ]
 
-/** Félix fragt nach (höchstens 1× pro Woche, entscheidet das Backend). Freitext ist die einzige Ausnahme von der
+/** Vivi fragt nach (höchstens 1× pro Woche, entscheidet das Backend). Freitext ist die einzige Ausnahme von der
  *  Inhaltsregel der Nutzungsdaten, deshalb der Hinweis direkt darunter. */
 export function Feedback({ question, name, onClose }: { question: Question; name: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -26,7 +26,7 @@ export function Feedback({ question, name, onClose }: { question: Question; name
   const ready = question === 'enttaeuscht' ? answer !== null : text.trim() !== ''
 
   return (
-    <dialog ref={ref} onCancel={onClose} aria-label="Félix fragt nach" className="m-auto rounded-xl p-0 shadow-xl backdrop:bg-black/30">
+    <dialog ref={ref} onCancel={onClose} aria-label="Vivi fragt nach" className="m-auto rounded-xl p-0 shadow-xl backdrop:bg-black/30">
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -36,7 +36,7 @@ export function Feedback({ question, name, onClose }: { question: Question; name
         className="w-[30rem] max-w-full space-y-4 p-6"
       >
         <div className="flex items-start gap-4">
-          <Felix mood={question === 'genervt' ? 'wink' : 'idea'} className="h-16 shrink-0" />
+          <Vivi mood={question === 'genervt' ? 'angry' : question === 'enttaeuscht' ? 'sad' : 'happy'} className="h-16 shrink-0" />
           <h2 className="pt-2 text-lg font-semibold">
             {name ? `${name}, ` : ''}
             {name ? TEXT[question].charAt(0).toLowerCase() + TEXT[question].slice(1) : TEXT[question]}

@@ -72,7 +72,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       <h2 className="text-3xl font-light tracking-[-0.04em]">Einstellungen</h2>
 
       <Section title="Sprachmodell">
-        <p className="text-gray-600">Félix nutzt nur Modelle, die auf diesem Rechner laufen. Cloud-Modelle aus Ollama erscheinen hier nicht und werden abgelehnt.</p>
+        <p className="text-gray-600">Vivi nutzt nur Modelle, die auf diesem Rechner laufen. Cloud-Modelle aus Ollama erscheinen hier nicht und werden abgelehnt.</p>
         <fieldset className="space-y-2">
           <legend className="mb-1 font-medium">Wo läuft das Modell?</legend>
           <Radio checked={form.provider === 'ollama'} onChange={() => set({ provider: 'ollama' })}>
@@ -173,7 +173,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
         <Section title="Modell und Fach pro Modul">
           <p className="text-gray-600">
             Optional, z. B. ein stärkeres Modell für Statistik.
-            {hasFaecher && ' Mit einem Fach (z. B. Jura) legt Félix die passenden Gesetze in den Ordner „Gesetze“ des Moduls und findet die richtigen Paragraphen auch bei Fragen in Alltagssprache.'}
+            {hasFaecher && ' Mit einem Fach (z. B. Jura) legt Vivi die passenden Gesetze in den Ordner „Gesetze“ des Moduls und findet die richtigen Paragraphen auch bei Fragen in Alltagssprache.'}
           </p>
           {modules.map((m) => (
             <Field key={m.id} label={m.name}>
@@ -207,7 +207,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
         </Section>
       )}
 
-      <Section title="Félix">
+      <Section title="Vivi">
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
@@ -217,16 +217,16 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
           }}
         >
           <label className="block min-w-48 flex-1 space-y-1">
-            <span className="font-medium">So nennt dich Félix</span>
+            <span className="font-medium">So nennt dich Vivi</span>
             <input name="name" maxLength={40} defaultValue={settings.user_name} className={field} />
           </label>
           <button type="submit" className={button}>
             Speichern
           </button>
         </form>
-        <p className="text-gray-600">Félix prüft die Einrichtung (Ollama, Modelle) und zeigt dir die App noch einmal.</p>
+        <p className="text-gray-600">Vivi prüft die Einrichtung (Ollama, Modelle) und zeigt dir die App noch einmal.</p>
         <button className={button} onClick={onTour}>
-          Einrichtung und Rundgang mit Félix
+          Einrichtung und Rundgang mit Vivi
         </button>
       </Section>
 
@@ -289,7 +289,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 function Recordings({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
   return (
     <Section title="Aufnahmen">
-      <p>Vorlesungsaufnahmen schreibt Félix auf diesem Laptop ab. Das dauert etwa so lange wie die Aufnahme und bleibt privat.</p>
+      <p>Vorlesungsaufnahmen schreibt Vivi auf diesem Laptop ab. Das dauert etwa so lange wie die Aufnahme und bleibt privat.</p>
       <p className="text-gray-600">
         Für eigene Aufnahmen, z. B. wenn du mit Freundinnen lernst, kannst du einzelne Dateien stattdessen von Groq abschreiben lassen: viel schneller, aber
         die Aufnahme geht dafür ins Internet (USA), und alle darauf müssen einverstanden sein. Dafür brauchst du einen kostenlosen Schlüssel von
@@ -306,7 +306,7 @@ function WebSearchKey({ settings, onSaved }: { settings: Settings; onSaved: (s: 
   return (
     <Section title="Internetsuche">
       <p>
-        Mit einem Schlüssel von Exa kannst du im Chat „Internetsuche“ einschalten. Félix sucht dann im Internet statt in deinen Unterlagen und schreibt
+        Mit einem Schlüssel von Exa kannst du im Chat „Internetsuche“ einschalten. Vivi sucht dann im Internet statt in deinen Unterlagen und schreibt
         die Antwort wie gewohnt hier auf dem Laptop, mit Belegen. Ein Klick auf einen Beleg öffnet die Seite im Browser.
       </p>
       <p className="text-gray-600">
@@ -399,7 +399,7 @@ function Privacy({ settings, onSaved }: { settings: Settings; onSaved: (s: Setti
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-gray-600">{settings.telemetry ? 'Noch nichts gezählt.' : 'Die Statistik ist aus. Félix zählt nichts mit.'}</p>
+          <p className="mt-2 text-gray-600">{settings.telemetry ? 'Noch nichts gezählt.' : 'Die Statistik ist aus. Vivi zählt nichts mit.'}</p>
         )}
       </details>
     </Section>
