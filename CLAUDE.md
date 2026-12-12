@@ -2,7 +2,7 @@
 
 Die App heißt für Nutzerinnen **Félix.** („Félix“ in #7845CC, „.“ in #00F5D4; im Fließtext „Félix“ ohne Punkt). Intern bleiben Paket `studirag`, Datenordner `~/StudiRAG`, `STUDIRAG_*`-Variablen und Header `X-Studirag`, damit vorhandene Daten weiter funktionieren.
 
-Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“), und eigene Aufnahmen an Groq, nur pro Datei auf ihren Klick (siehe „Aufnahmen über Groq“; Vorlesungen nie).
+Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“), und eigene Aufnahmen an Groq, nur pro Datei auf ihren Klick (siehe „Aufnahmen über Groq“; Vorlesungen nie), und mit eingeschalteter „Internetsuche“ ihre Chat-Fragen an Exa (siehe „Internetsuche über Exa“).
 
 - Entwickelt wird **nur mit Testdaten** unter `testdata/` (selbst erzeugt oder Open Access mit CC-BY). Nie nach echten Unterlagen fragen.
 - Zielrechner: MacBook Pro 2019, Intel i9, 16 GB, Safari. Entwicklungsrechner: Apple Silicon (M5).
@@ -45,7 +45,7 @@ backend/studirag/   main.py (App, Middleware, Start), api.py (Routen), storage.p
                     settings.py (Einstellungen + Verbindungstest), chat.py (Chats, Prompt, Streaming),
                     cards.py (Karteikarten), glossary.py (Glossar), quiz.py („Frag mich ab“),
                     jobs.py (Hintergrundaufträge ans Modell + gemeinsame Helfer für Karten/Glossar),
-                    notebooks.py (Arbeitsplätze im Modul, Quellen-/Notizverknüpfungen), youtube.py (gezielter Untertitelimport), groq.py (eigene Aufnahmen über Groq abschreiben, nur pro Datei),
+                    notebooks.py (Arbeitsplätze im Modul, Quellen-/Notizverknüpfungen), youtube.py (gezielter Untertitelimport), groq.py (eigene Aufnahmen über Groq abschreiben, nur pro Datei), exa.py (Internetsuche im Chat),
                     onboarding.py (Einrichtung in der App: Ollama-Status, Modelle laden mit Fortschritt),
                     telemetry.py (anonyme Nutzungsdaten: Positivliste EVENTS, Tracker, Systeminfo)
 backend/tests/      pytest; conftest: Netzsperre für alle Tests, Papierkorb → Temp-Ordner, Fake-Embeddings, Docling im Testprozess
@@ -283,6 +283,16 @@ Wunsch des Auftraggebers: eigene Aufnahmen (z. B. 2 h Lernen mit einem Freund) s
 - **Limits laut Groq-Doku** (gelesen 25.11.2026): 25 MB pro Anfrage im Free-Tier (100 MB Dev); Rate-Limits der Developer-Tabelle 20 Anfragen/min, 2.000/Tag, 7.200 Audiosekunden/h (≈ 2 h), 28.800/Tag (≈ 8 h); Free-Werte nicht genannt (im Konto unter /settings/limits). **Daten** (console.groq.com/docs/your-data): standardmäßig nichts gespeichert, außer Protokollen für Zuverlässigkeit/Missbrauch bis 30 Tage (auch für `/audio/transcriptions`), gespeichert in den USA (GCP); „Zero Data Retention“ für alle Kunden unter Data Controls abschaltbar (der Hinweis steht in den Einstellungen). Zu Training mit Kundendaten sagt die Seite nichts.
 - **Tests** (`test_groq.py`): httpx.MockTransport statt Netz (Sperre bleibt): Schnittstellen, FLAC < 25 MB im schlimmsten Fall, nur api.groq.com mit Bearer, Versatz der Zeiten, 429-Warten, Fehlermeldungen ohne Groq-Text, Wahl nur pro Datei, Schlüssel nie in `/api/settings`. Ein echter Aufruf an Groq ist nicht getestet (kein Schlüssel). Statistik bewusst unverändert.
 
+### Internetsuche über Exa (feat/websuche-exa, 12.12.2026)
+
+Wunsch des Auftraggebers: Félix auch für Internetrecherche, als Alternative zu großen Cloud-Modellen. Bewusste Ausnahme von „nichts verlässt den Rechner“: **Schalter im Chat-Kopf** („Internetsuche“, `settings.web_search`, gilt bis zum Ausschalten), nicht Bestätigung pro Frage (Auftraggeber: „sie wird verantwortungsvoll damit umgehen“). Erscheint nur mit gespeichertem Schlüssel (`settings.exa_api_key`, nie zurückgegeben, `exa_api_key_set`; Entfernen schaltet die Suche aus).
+
+- **Das Modell sucht nicht selbst** (kein Tool-Calling, keine Suchrunden): jede Entscheidung des Modells kostet auf dem i9 30–60 s, und Umformulieren mit qwen2.5:7b hat bei Jura geschadet. Félix schickt die Frage (bei Rückfragen mit der vorigen, wie lokal) direkt an `POST https://api.exa.ai/search` (`type: auto`, `numResults` = 5 bzw. 3 im Schnellmodus, `contents.highlights.maxCharacters` 2.000 ≈ ein lokaler Abschnitt). Die Ausschnitte werden nummerierte Quellen im selben Prompt; das lokale Modell schreibt die Antwort mit [n].
+- **Entweder Internet oder Unterlagen**, nie gemischt: sonst wäre unklar, ob ein Beleg aus ihrem Skript oder von einer Webseite stammt. Systemprompt bei Internetsuche: „aus einer Internetsuche“ statt „aus ihren Unterlagen“, „Dazu habe ich im Internet nichts gefunden.“ (Fachmodelle sind auf den Unterlagen-Wortlaut trainiert.)
+- Quellen tragen `url` statt `file_id`, Label „Titel (domain)“; Klick öffnet `window.open` (App-Fenster → Standardbrowser). Nur http(s)-Adressen und Treffer mit Ausschnitt werden übernommen. httpx ohne Proxies/Weiterleitungen, feste deutsche Fehlermeldungen (401/403, 402 Guthaben, 429, sonst Code), nie Antworttext von Exa.
+- **Kosten** (Exa-Changelog, Dez. 2026 nachgelesen): `auto` 7 $ pro 1.000 Suchen inkl. Ausschnitte der ersten 10 Treffer, 10 $ Gratisguthaben/Monat (≈ 1.400 Suchen). „Zero Data Retention“ erst ab Exa-Tarif Growth; im Standardtarif speichert Exa die Anfragen (Dauer nicht nachgelesen).
+- Statistik: `chat_answer.internet`, `source_clicked.herkunft = internet`; keine Fragen/URLs. Tests: `test_exa.py` (MockTransport, Netzsperre bleibt). Ein echter Aufruf an Exa ist nicht getestet (kein Schlüssel).
+
 ### Fachmodelle (feat/fachmodelle, 20.11.2026)
 
 Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Félix wählbar als „Jura-Modell“ usw. Lernprojekt des Auftraggebers; Fine-Tuning ändert Verhalten/Fachsprache, nicht Wissen (Wissen kommt weiter aus der Suche, später ggf. ein Hintergrund-Index je Fach, z. B. BGB).
@@ -303,5 +313,5 @@ Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Fé
 ## Konventionen
 
 - Oberfläche und Fehlermeldungen auf Deutsch, verständlich für Nicht-Techniker (`UserError`/`NotFound`/`Conflict` → HTTP 400/404/409 mit `detail`).
-- Keine CDNs, keine Webfonts. Modelle nur auf localhost; zusätzlich gezielter YouTube-Untertitelabruf nach „Importieren“ und mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie lokale Inhalte); einzelne eigene Aufnahmen an api.groq.com nach „Mit Groq abschreiben“ + Bestätigung (nur aus dem Lese-Kindprozess, ohne Proxies/Weiterleitungen).
+- Keine CDNs, keine Webfonts. Modelle nur auf localhost; zusätzlich gezielter YouTube-Untertitelabruf nach „Importieren“ und mit ihrer Zustimmung die anonyme Nutzungsstatistik an PostHog EU (nur aus dem Backend, nur Positivliste, nie lokale Inhalte); einzelne eigene Aufnahmen an api.groq.com nach „Mit Groq abschreiben“ + Bestätigung (nur aus dem Lese-Kindprozess, ohne Proxies/Weiterleitungen); Chat-Fragen an api.exa.ai nur bei eingeschalteter „Internetsuche“ (ohne Proxies/Weiterleitungen).
 - Server lauscht nur auf `127.0.0.1:8765` (`STUDIRAG_PORT` überschreibt den Port).

@@ -30,12 +30,14 @@ export type Settings = {
   openai_url: string
   openai_api_key_set: boolean
   groq_api_key_set: boolean
+  exa_api_key_set: boolean
   chat_model: string
   cards_model: string
   embed_model: string
   temperature: number
   num_ctx: number
   fast_mode: boolean
+  web_search: boolean // Chat sucht im Internet (Exa) statt in ihren Unterlagen
   theme: 'system' | 'light' | 'dark'
   sound: Sound
   user_name: string
@@ -48,7 +50,10 @@ export type Settings = {
   fach_modelle: Record<string, string | null> // installiertes Fachmodell je Fach (sonst null → Standard)
 }
 export type TrackedEvent = { ts: number; name: string; props: Record<string, unknown>; sent: boolean }
-export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string }
+export type Source = { n: number; file_id: number; file: string; module: string; folder: string; page: number | null; label: string; text: string
+  url?: string } // Internetsuche: nur n, label, text, url
+/** Schalter „Internetsuche“ im Chat; fehlt, solange kein Exa-Schlüssel gespeichert ist. */
+export type WebSearch = { on: boolean; set: (on: boolean) => void }
 export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; error?: string }
 export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; title: string; created_at: string }
 export type Notebook = {
@@ -156,7 +161,7 @@ export function chatNoteText(title: string, question: string, message: Message):
     `## Antwort\n\n${message.content}`,
     references.length
       ? `## ${cited.length ? 'Quellen' : 'Gefundene Stellen (nicht in der Antwort zitiert)'}\n\n` +
-        references.map((s) => `- [${s.n}] ${s.label} — ${[s.module, s.folder].filter(Boolean).join(' / ')}`).join('\n')
+        references.map((s) => `- [${s.n}] ${s.label} — ${s.url ?? [s.module, s.folder].filter(Boolean).join(' / ')}`).join('\n')
       : '',
   ].filter(Boolean).join('\n\n') + '\n'
 }

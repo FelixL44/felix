@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type ChatRow, type Message, type Notebook, type Source, type Tree } from './api'
+import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type ChatRow, type Message, type Notebook, type Source, type Tree, type WebSearch } from './api'
 import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
@@ -15,6 +15,7 @@ type Props = {
   onNoteCreated: (file: { id: number; name: string }) => void
   fastMode: boolean
   setFastMode: (on: boolean) => void
+  web?: WebSearch
   onBusy: (busy: boolean) => void // während Antworten und Notiz-Dialogen fragt Félix nicht nach Rückmeldung
   canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
   notebook?: Notebook
@@ -22,7 +23,7 @@ type Props = {
   fach?: string // Fachpaket des Moduls („Jura“): sucht zusätzlich mit Beispielfragen
 }
 
-export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, onBusy, canRate, notebook, model, fach }: Props) {
+export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, web, onBusy, canRate, notebook, model, fach }: Props) {
   const notebookId = notebook?.id ?? null
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
@@ -229,7 +230,16 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
             <input type="checkbox" checked={fastMode} onChange={(e) => setFastMode(e.target.checked)} />
             Schnellmodus
           </label>
-          {notebookId !== null ? <span className="text-sm text-gray-500">Sucht nur in den eingeschlossenen Notebook-Quellen und fertigen Notizen.</span> : current ? (
+          {web && (
+            <label
+              className="flex items-center gap-2 text-sm text-gray-600"
+              title="Sucht bei Exa im Internet statt in deinen Unterlagen. Dafür geht deine Frage an Exa (USA); deine Dateien bleiben hier."
+            >
+              <input type="checkbox" checked={web.on} onChange={(e) => web.set(e.target.checked)} />
+              Internetsuche
+            </label>
+          )}
+          {web?.on ? <span className="text-sm text-gray-500">Sucht im Internet, nicht in deinen Unterlagen.</span> : notebookId !== null ? <span className="text-sm text-gray-500">Sucht nur in den eingeschlossenen Notebook-Quellen und fertigen Notizen.</span> : current ? (
             <span className="text-sm text-gray-500">Sucht in: {current.file_ids === null ? scopeLabel : `${current.file_ids.length} ausgewählten ${current.file_ids.length === 1 ? 'Datei' : 'Dateien'}`}</span>
           ) : (
             <label className="flex items-center gap-2 text-sm text-gray-600">
@@ -290,8 +300,8 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
           {messages.length === 0 && (
             <div className="mx-auto mt-12 max-w-md text-center text-gray-600">
               <Felix mood="happy" className="mx-auto mb-3 h-24" />
-              <p className="mb-2 text-lg">{name ? `Hallo ${name}! ` : ''}Frag mich etwas zu deinen Unterlagen.</p>
-              <p>Zum Beispiel: „Was ist Objektpermanenz?“ Jede Antwort nennt die Stellen, auf die sie sich stützt. Ein Klick darauf öffnet die Datei an dieser Stelle.</p>
+              <p className="mb-2 text-lg">{name ? `Hallo ${name}! ` : ''}{web?.on ? 'Frag mich etwas, ich suche im Internet.' : 'Frag mich etwas zu deinen Unterlagen.'}</p>
+              <p>Zum Beispiel: „Was ist Objektpermanenz?“ Jede Antwort nennt die Stellen, auf die sie sich stützt. Ein Klick darauf öffnet {web?.on ? 'die Seite im Browser' : 'die Datei an dieser Stelle'}.</p>
             </div>
           )}
           {messages.map((m, i) =>
@@ -326,7 +336,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
               <Felix mood="idea" className="h-9 shrink-0" />
               <p>
                 <span className="animate-pulse">
-                  {messages.at(-1)?.sources ? 'Félix schreibt deine Antwort' : 'Félix sucht in deinen Unterlagen'} …
+                  {messages.at(-1)?.sources ? 'Félix schreibt deine Antwort' : web?.on ? 'Félix sucht im Internet' : 'Félix sucht in deinen Unterlagen'} …
                 </span>{' '}
                 <span className="tabular-nums">{waiting} s</span>
                 {waiting >= 20 && (

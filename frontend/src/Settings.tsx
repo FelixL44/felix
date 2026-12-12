@@ -268,6 +268,8 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 
       <Recordings settings={settings} onSaved={onSaved} />
 
+      <WebSearchKey settings={settings} onSaved={onSaved} />
+
       <Privacy settings={settings} onSaved={onSaved} />
 
       <Section title="Deine Daten">
@@ -285,18 +287,6 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 
 /** Groq-Schlüssel: nur dann gibt es bei wartenden Aufnahmen „Mit Groq abschreiben“ (Standard bleibt lokal). */
 function Recordings({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
-  const [key, setKey] = useState('')
-  const [message, setMessage] = useState('')
-  const save = (value: string) =>
-    send<Settings>('PUT', '/settings', { groq_api_key: value }).then(
-      (s) => {
-        onSaved(s)
-        setKey('')
-        setMessage(value ? 'Gespeichert.' : 'Entfernt.')
-      },
-      (e) => setMessage((e as Error).message),
-    )
-
   return (
     <Section title="Aufnahmen">
       <p>Vorlesungsaufnahmen schreibt Félix auf diesem Laptop ab. Das dauert etwa so lange wie die Aufnahme und bleibt privat.</p>
@@ -306,19 +296,59 @@ function Recordings({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
         console.groq.com (unter „Data Controls“ am besten „Zero Data Retention“ einschalten). Danach erscheint bei wartenden Aufnahmen „Mit Groq
         abschreiben“.
       </p>
-      <Field label="Groq-API-Schlüssel">
+      <ApiKey label="Groq-API-Schlüssel" name="groq_api_key" isSet={settings.groq_api_key_set} placeholder="gsk_…" onSaved={onSaved} />
+    </Section>
+  )
+}
+
+/** Exa-Schlüssel: erst damit gibt es im Chat den Schalter „Internetsuche“. */
+function WebSearchKey({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+  return (
+    <Section title="Internetsuche">
+      <p>
+        Mit einem Schlüssel von Exa kannst du im Chat „Internetsuche“ einschalten. Félix sucht dann im Internet statt in deinen Unterlagen und schreibt
+        die Antwort wie gewohnt hier auf dem Laptop, mit Belegen. Ein Klick auf einen Beleg öffnet die Seite im Browser.
+      </p>
+      <p className="text-gray-600">
+        Dafür geht deine Frage an Exa (USA), deine Dateien und Notizen nie. Den Schlüssel gibt es auf dashboard.exa.ai, mit 10 $ Guthaben im Monat
+        geschenkt; eine Suche kostet etwa 0,7 Cent.
+      </p>
+      <ApiKey label="Exa-API-Schlüssel" name="exa_api_key" isSet={settings.exa_api_key_set} placeholder="Schlüssel einfügen" onSaved={onSaved} />
+    </Section>
+  )
+}
+
+/** Geheimer Schlüssel: wird gespeichert, aber nie zurückgegeben (nur ob einer gesetzt ist). */
+function ApiKey({ label, name, isSet, placeholder, onSaved }: {
+  label: string; name: 'groq_api_key' | 'exa_api_key'; isSet: boolean; placeholder: string; onSaved: (s: Settings) => void
+}) {
+  const [key, setKey] = useState('')
+  const [message, setMessage] = useState('')
+  const save = (value: string) =>
+    send<Settings>('PUT', '/settings', { [name]: value }).then(
+      (s) => {
+        onSaved(s)
+        setKey('')
+        setMessage(value ? 'Gespeichert.' : 'Entfernt.')
+      },
+      (e) => setMessage((e as Error).message),
+    )
+
+  return (
+    <>
+      <Field label={label}>
         <div className="flex gap-2">
           <input
             type="password"
             className={field}
             value={key}
-            placeholder={settings.groq_api_key_set ? 'gespeichert (zum Ändern neu eingeben)' : 'gsk_…'}
+            placeholder={isSet ? 'gespeichert (zum Ändern neu eingeben)' : placeholder}
             onChange={(e) => setKey(e.target.value)}
           />
           <button className={button} disabled={!key.trim()} onClick={() => save(key.trim())}>
             Speichern
           </button>
-          {settings.groq_api_key_set && (
+          {isSet && (
             <button className={button} onClick={() => save('')}>
               Entfernen
             </button>
@@ -326,7 +356,7 @@ function Recordings({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
         </div>
       </Field>
       {message && <p role="status" className="text-sm text-gray-600">{message}</p>}
-    </Section>
+    </>
   )
 }
 
@@ -341,7 +371,8 @@ function Privacy({ settings, onSaved }: { settings: Settings; onSaved: (s: Setti
     <Section title="Datenschutz">
       <p>
         Deine Unterlagen, Mitschriften, Fragen und Antworten verlassen diesen Laptop nie.
-        {settings.groq_api_key_set && ' Einzige Ausnahme: Aufnahmen, die du selbst „Mit Groq abschreiben“ lässt.'}
+        {settings.groq_api_key_set && ' Ausnahme: Aufnahmen, die du selbst „Mit Groq abschreiben“ lässt.'}
+        {settings.exa_api_key_set && ' Ausnahme: Ist im Chat „Internetsuche“ an, geht deine Frage an Exa.'}
       </p>
       <label className="flex items-start gap-3">
         <input

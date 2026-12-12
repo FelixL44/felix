@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import fach, jobs, notebooks
+from . import exa, fach, jobs, notebooks
 from .api import store
 from .db import connect
 from .providers import FOREIGN_SCRIPT, ProviderError, get_provider, warm_up
@@ -33,6 +33,7 @@ FAST_SOURCES = 3  # Schnellmodus: Wartezeit bis zum ersten Wort wächst mit der 
 HISTORY = 2  # nur die vorige Frage zählt (für Suche und Prompt), frühere Antworten nicht
 NEW_TITLE = "Neuer Chat"
 NOTHING_FOUND = "Dazu habe ich in deinen Unterlagen nichts gefunden."
+WEB_NOTHING_FOUND = "Dazu habe ich im Internet nichts gefunden."
 # Fach aus dem Modul („Jura“ → „Jura-Studentin“), sonst neutral. Fachmodelle werden mit genau diesem Prompt trainiert
 # (training/): Wortlaut ändern heißt neu trainieren.
 SYSTEM_TEMPLATE = f"""Du bist ein Lernassistent für eine {{studentin}}. Du beantwortest Fragen ausschließlich \
@@ -59,7 +60,7 @@ FAST_RULE = "\n- Antworte in höchstens 3 Sätzen."
 
 
 def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False, notebook: dict | None = None,
-                   fach_name: str | None = None) -> list[dict]:
+                   fach_name: str | None = None, web: bool = False) -> list[dict]:
     context = "\n\n".join(f"[{s['n']}] {s['label']}\n{s['text']}" for s in sources)
     # Frühere Antworten bewusst nicht mitschicken: qwen2.5:7b schrieb sie bei neuen Fragen ab und ergänzte Wissen von
     # außen (Pilot 25.10.2026; Testdaten, je 5 Läufe: Wiederholung 3 → 0, erfundene Formel 5 → 0, Rückfragen 8/10 → 10/10)
@@ -70,8 +71,11 @@ def build_messages(question: str, sources: list[dict], history: list[dict], fast
         f"Projektinformation (keine Wissensquelle):\nNotebook: {notebook['name']}\nBeschreibung: {notebook['description']}\n\n"
         if notebook is not None else ""
     )
+    system = system_prompt(fach_name)
+    if web:  # gleiche Regeln, nur die Herkunft der Quellen stimmt dann
+        system = system.replace("aus ihren Unterlagen", "aus einer Internetsuche").replace(NOTHING_FOUND, WEB_NOTHING_FOUND)
     return [
-        {"role": "system", "content": project + system_prompt(fach_name) + (FAST_RULE if fast else "")},
+        {"role": "system", "content": project + system + (FAST_RULE if fast else "")},
         # Sprache auch ganz am Ende: kleine Modelle halten sich am stärksten an das zuletzt Gelesene (Qwen → Chinesisch)
         {"role": "user", "content": f"Quellen:\n\n{context}\n\n{asked}\n\nAntworte auf Deutsch."},
     ]
@@ -222,23 +226,29 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     query = f"{previous}\n{body.content}" if previous else body.content
     count = FAST_SOURCES if settings["fast_mode"] else SOURCES
     module = s.folder(chat["module_id"]) if chat["module_id"] else None
-    hits = search(
-        s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count,
-        file_ids=chat["file_ids"], fach=module and module["fach"], embed_model=settings["embed_model"],
-    )
-    sources = [
-        {
-            "n": n,
-            **{k: h[k] for k in ("file_id", "file", "module", "folder", "page")},
-            "label": label(h["file"], h["page"], h["heading"]),
-            "text": h["text"],
-        }
-        for n, h in enumerate(hits, 1)
-    ]
+    web = settings["web_search"]
+    if web:  # Internetsuche (Schalter im Chat): nur die Frage geht an Exa, das lokale Modell schreibt die Antwort
+        sources = [{"n": n, **h} for n, h in enumerate(exa.search(settings["exa_api_key"], query, count), 1)]
+    else:
+        hits = search(
+            s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count,
+            file_ids=chat["file_ids"], fach=module and module["fach"], embed_model=settings["embed_model"],
+        )
+        sources = [
+            {
+                "n": n,
+                **{k: h[k] for k in ("file_id", "file", "module", "folder", "page")},
+                "label": label(h["file"], h["page"], h["heading"]),
+                "text": h["text"],
+            }
+            for n, h in enumerate(hits, 1)
+        ]
     if sources:
         fach_name = fach.FAECHER.get(module["fach"] or "", {}).get("name") if module else None
-        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"], notebook=book, fach_name=fach_name)
+        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"], notebook=book, fach_name=fach_name, web=web)
         start = partial(get_provider(settings).chat_stream, model, messages)
+    elif web:
+        start = partial(iter, [f"{WEB_NOTHING_FOUND} Versuch es mit anderen Stichworten."])
     else:
         reason = (
             "In diesem Notebook sind noch keine eingeschlossenen Quellen durchsuchbar. Bitte Quellen hinzufügen oder einlesen lassen."
@@ -248,7 +258,7 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         )
         start = partial(iter, [f"{NOTHING_FOUND} {reason}"])
     question = (chat_id, body.content, chat["title"] == NEW_TITLE)
-    track = partial(request.app.state.track, schnellmodus=settings["fast_mode"])
+    track = partial(request.app.state.track, schnellmodus=settings["fast_mode"], internet=web)
     return StreamingResponse(_stream(request.app.state.db_path, question, sources, start, track), media_type="application/x-ndjson")
 
 
@@ -356,7 +366,7 @@ def _stream(
         text = "".join(answer)
         track(
             "chat_answer", **outcome, quellen=len(sources), belege=len(set(re.findall(r"\[(\d+)\]", text))),
-            nichts_gefunden=text.startswith(NOTHING_FOUND), gesamt_ms=round((time.monotonic() - began) * 1000),
+            nichts_gefunden=text.startswith((NOTHING_FOUND, WEB_NOTHING_FOUND)), gesamt_ms=round((time.monotonic() - began) * 1000),
             erstes_wort_ms=round((first - began) * 1000) if first else None,
         )  # fmt: skip
 
