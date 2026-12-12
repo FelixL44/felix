@@ -42,6 +42,7 @@ DEFAULTS = {
     "openai_url": "",  # z. B. http://127.0.0.1:1234/v1 (LM Studio)
     "openai_api_key": "",
     "groq_api_key": "",  # nur für Aufnahmen, die sie pro Datei ausdrücklich über Groq abschreiben lässt (groq.py)
+    "exa_api_key": "",  # Internetsuche im Chat (exa.py)
     "chat_model": RECOMMENDED_CHAT_MODEL,
     # Karteikarten, Glossar, Abfragen: hier zählt Genauigkeit mehr als Tempo (qwen2.5:3b machte inhaltliche Fehler)
     "cards_model": RECOMMENDED_CHAT_MODEL,
@@ -49,6 +50,7 @@ DEFAULTS = {
     "temperature": 0.2,  # niedrig: sachlich, nah an den Quellen
     "num_ctx": 8192,  # Ollama-Standard (2048–4096) ist für Quellen + Verlauf zu klein
     "fast_mode": False,  # Schnellmodus: 3 statt 5 Quellen und knappe Antworten (für langsame Laptops)
+    "web_search": False,  # Internetsuche: Chat sucht bei Exa statt in ihren Unterlagen (Schalter im Chat)
     "theme": "system",  # Darstellung: system | light | dark
     "sound": "retro",  # Ton bei richtigen Antworten und geschafften Runden (frontend/src/reward.ts); off = aus
     "user_name": "",  # so spricht Félix sie an
@@ -95,12 +97,14 @@ class SettingsIn(BaseModel):
     openai_url: str | None = Field(default=None, pattern="^(https?://.*)?$")
     openai_api_key: str | None = None
     groq_api_key: str | None = Field(default=None, max_length=200)  # "" = entfernen
+    exa_api_key: str | None = Field(default=None, max_length=200)  # "" = entfernen
     chat_model: str | None = None
     cards_model: str | None = None
     embed_model: str | None = Field(default=None, min_length=1)
     temperature: float | None = Field(default=None, ge=0, le=2)
     num_ctx: int | None = Field(default=None, ge=1024, le=131072)
     fast_mode: bool | None = None
+    web_search: bool | None = None
     theme: str | None = Field(default=None, pattern="^(system|light|dark)$")
     sound: str | None = Field(default=None, pattern="^(pling|glocke|marimba|retro|off)$")
     user_name: str | None = Field(default=None, max_length=40)
@@ -111,9 +115,10 @@ class SettingsIn(BaseModel):
 
 def public(s: dict, request: Request) -> dict:
     """Für die Oberfläche: API-Schlüssel nie zurückgeben, nur ob einer gesetzt ist."""
-    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key")}
+    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key")}
     out["openai_api_key_set"] = bool(s["openai_api_key"])
     out["groq_api_key_set"] = bool(s["groq_api_key"])
+    out["exa_api_key_set"] = bool(s["exa_api_key"])
     out["remote_warning"] = remote_warning(s)
     out["data_dir"] = str(request.app.state.modules_dir.parent)
     out["model_labels"] = MODEL_LABELS
@@ -147,6 +152,8 @@ def put_settings(body: SettingsIn, request: Request, s: Store = Depends(store)):
             "Mit einem anderen Embedding-Modell müssen alle Dateien neu indexiert werden. "
             "Das läuft im Hintergrund, kann aber dauern. Bitte bestätigen."
         )
+    if changes.get("exa_api_key") == "":  # Schlüssel entfernt: Chat sucht wieder in ihren Unterlagen
+        changes["web_search"] = False
     save(s.conn, changes)
     if changes.get("telemetry") is False:  # abgeschaltet: was noch nicht gesendet ist, wird es auch nie
         with s.conn:

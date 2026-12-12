@@ -149,13 +149,17 @@ export default function App() {
     await load().catch(() => {})
   }
 
-  function setFastMode(on: boolean) {
-    setSettings((s) => s && { ...s, fast_mode: on })
-    send<Settings>('PUT', '/settings', { fast_mode: on }).then(setSettings, (e) => {
+  // Schalter im Chat: sofort umlegen, bei einem Fehler den gespeicherten Stand zurückholen
+  function saveSetting(change: Partial<Settings>) {
+    setSettings((s) => s && { ...s, ...change })
+    send<Settings>('PUT', '/settings', change).then(setSettings, (e) => {
       setError(e.message)
       api<Settings>('/settings').then(setSettings)
     })
   }
+
+  const setFastMode = (on: boolean) => saveSetting({ fast_mode: on })
+  const web = settings?.exa_api_key_set ? { on: settings.web_search, set: (on: boolean) => saveSetting({ web_search: on }) } : undefined
 
   function openNote(file: { id: number; name: string }) {
     setWriting({ file, slides: null, slideFiles: [] })
@@ -204,7 +208,12 @@ export default function App() {
 
   const name = settings?.user_name ?? ''
   // Mit Text der Fundstelle (Chat, Suche) markiert der Viewer die Stelle; Karten und Glossar kennen nur die Seite
-  const openSource = (s: CardSource & { text?: string }, herkunft: string, position?: number) => {
+  const openSource = (s: CardSource & { text?: string; url?: string }, herkunft: string, position?: number) => {
+    if (s.url) { // Fundstelle aus der Internetsuche: im Browser (das App-Fenster öffnet externe Seiten im Standardbrowser)
+      track('source_clicked', { herkunft: 'internet', position })
+      window.open(s.url, '_blank', 'noopener,noreferrer')
+      return
+    }
     track('source_clicked', { herkunft, position })
     setViewing({ file: { id: s.file_id, name: s.file }, page: s.page, quote: s.text ? quoteOf(s.text) : undefined })
   }
@@ -388,7 +397,7 @@ export default function App() {
         <div className="min-h-0 flex-1">
           {view === 'notebooks' && (fileModule ? <Notebooks key={fileModule.id} tree={tree} module={fileModule} name={name}
             reloadTree={load} openFile={(file) => setViewing({ file })} openSource={(s) => openSource(s, 'chat', s.n)} openNote={openNote}
-            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} onBusy={setAnswering} canRate={settings?.telemetry === true} model={modelOf(fileModule.id)} />
+            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} web={web} onBusy={setAnswering} canRate={settings?.telemetry === true} model={modelOf(fileModule.id)} />
             : <p className="mt-24 text-center text-gray-600">Lege zuerst links ein Modul an. Darin kannst du Notebooks für deine Themen erstellen.</p>)}
           {view === 'files' &&
             (fileModule ? (
@@ -423,6 +432,7 @@ export default function App() {
               initialFileId={chatFile}
               fastMode={settings?.fast_mode ?? false}
               setFastMode={setFastMode}
+              web={web}
               openSource={(s) => openSource(s, 'chat', s.n)}
               onNoteCreated={openNote}
               onBusy={setAnswering}
