@@ -51,7 +51,7 @@ DEFAULTS = {
     "num_ctx": 8192,  # Ollama-Standard (2048–4096) ist für Quellen + Verlauf zu klein
     "fast_mode": False,  # Schnellmodus: 3 statt 5 Quellen und knappe Antworten (für langsame Laptops)
     "web_search": False,  # Internetsuche: Chat sucht bei Exa statt in ihren Unterlagen (Schalter im Chat)
-    "theme": "system",  # Darstellung: system | light | dark
+    "theme": "light",  # Darstellung: system | light | dark; Standard hell (Wunsch des Auftraggebers, 12.12.2026)
     "sound": "retro",  # Ton bei richtigen Antworten und geschafften Runden (frontend/src/reward.ts); off = aus
     "user_name": "",  # so spricht Vivi sie an
     "onboarded": False,  # Begrüßung, Einrichtung und Rundgang einmal durchlaufen

@@ -75,7 +75,7 @@ export default function App() {
     if (settings) setSound(settings.sound)
   }, [settings])
 
-  const theme = settings?.theme ?? 'system'
+  const theme = settings?.theme ?? 'light'
   useEffect(() => {
     const system = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => (document.documentElement.dataset.theme = theme === 'system' ? (system.matches ? 'dark' : 'light') : theme)

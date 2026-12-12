@@ -20,7 +20,7 @@ def test_defaults_and_secret_key(client):
         "num_ctx": 8192,
     }
     assert s["remote_warning"] is None and s["data_dir"].endswith("StudiRAG")
-    assert s["theme"] == "system" and client.put("/api/settings", json={"theme": "dark"}).json()["theme"] == "dark"
+    assert s["theme"] == "light" and client.put("/api/settings", json={"theme": "dark"}).json()["theme"] == "dark"
     assert s["sound"] == "retro" and client.put("/api/settings", json={"sound": "off"}).json()["sound"] == "off"
     assert s["user_name"] == "" and s["onboarded"] is False  # Vivi begrüßt beim ersten Start
 
