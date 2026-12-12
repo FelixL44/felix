@@ -43,6 +43,8 @@ def score(answer: str, sources: list[dict], file: str | None, pages: list[int] |
         "richtig_belegt": file is not None and any(expected(s) for s in sources if s["n"] in cited),
         "deutsch": sum(w in GERMAN for w in words) >= sum(w in ENGLISH for w in words),
         "chinesisch": bool(FOREIGN_SCRIPT.search(answer)),
+        "woerter": len(answer.split()),
+        "interpretationen": answer.count("(Interpretation:"),  # eigene Deutung, als solche markiert (Antwortstil, FEL-158)
     }
 
 
@@ -85,6 +87,10 @@ def summary(rows: list[dict]) -> str:
         f"  (von {len(found)}, bei denen die Suche sie lieferte)",
         f"Fragen ohne Antwort in den Unterlagen ({len(unknown)}):",
         f"  richtig „nichts gefunden“:              {pct(sum(r['nichts_gefunden'] for r in unknown), len(unknown))}",
+        "Stil (beantwortete Fragen):",
+        f"  Wörter Median / Max:                    {statistics.median(r['woerter'] for r in answered) if answered else 0:.0f} / "
+        f"{max((r['woerter'] for r in answered), default=0)}",
+        f"  mit „(Interpretation: …)“:              {pct(sum(r['interpretationen'] > 0 for r in answered), len(answered))}",
         "Alle:",
         f"  Deutsch:                                {pct(sum(r['deutsch'] for r in rows), len(rows))}",
         f"  chinesische Zeichen / Neustarts:        {sum(r['chinesisch'] for r in rows)} / {sum(r['neustart'] for r in rows)}",
@@ -101,6 +107,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="nur die ersten n Fragen jeder Liste (schneller Probelauf)")
     parser.add_argument("--modul", help="Chats in diesem Modul (wie bei ihr), statt über alle Module")
     parser.add_argument("--fach", help="Fachpaket für das Modul, z. B. jura (ohne: Modul ohne Fach)")
+    parser.add_argument("--tag", help="Zusatz im Dateinamen, z. B. prompt-alt (sonst überschreibt der nächste Lauf)")
     parser.add_argument("-v", "--verbose", action="store_true", help="jede Antwort zeigen")
     args = parser.parse_args()
 
@@ -132,7 +139,7 @@ def main() -> None:
             if args.verbose:
                 print(f"        {r['antwort'][:400]}")
 
-    variant = "-".join(x for x in (args.modell, args.fragen.stem, args.modul, args.fach) if x)
+    variant = "-".join(x for x in (args.modell, args.fragen.stem, args.modul, args.fach, args.tag) if x)
     out = WORK / f"answers-{re.sub(r'[^A-Za-z0-9._-]', '_', variant)}.json"
     out.write_text(json.dumps(rows, ensure_ascii=False, indent=1))
     print(f"\n{summary(rows)}\n\nEinzelergebnisse: {out}")

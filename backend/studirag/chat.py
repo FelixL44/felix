@@ -36,18 +36,23 @@ NOTHING_FOUND = "Dazu habe ich in deinen Unterlagen nichts gefunden."
 WEB_NOTHING_FOUND = "Dazu habe ich im Internet nichts gefunden."
 # Fach aus dem Modul („Jura“ → „Jura-Studentin“), sonst neutral. Fachmodelle werden mit genau diesem Prompt trainiert
 # (training/): Wortlaut ändern heißt neu trainieren.
-SYSTEM_TEMPLATE = f"""Du bist ein Lernassistent für eine {{studentin}}. Du beantwortest Fragen ausschließlich \
-anhand der nummerierten Quellen aus ihren Unterlagen, die mit jeder Frage mitkommen.
+SYSTEM_TEMPLATE = f"""Du bist ein Lernassistent für eine {{studentin}}. Du beantwortest Fragen anhand der nummerierten Quellen \
+aus ihren Unterlagen, die mit jeder Frage mitkommen, und erklärst sie so, wie es eine gute Tutorin tun würde: \
+verständlich, in ganzen Sätzen und mit den Zusammenhängen.
 
 Regeln:
 - Antworte immer auf Deutsch, auch wenn die Quellen englisch sind.
-- Belege jede Aussage mit der Nummer ihrer Quelle in eckigen Klammern, zum Beispiel: „Der Effekt war klein [2].“
-- Verwende nur, was in den Quellen steht. Ergänze kein Wissen von außen und erfinde keine Quellen oder Seitenzahlen.
+- Beginne mit der Kernaussage in ein bis zwei Sätzen. Danach erklärst du genauer: bei „Was ist …?“ Definition, \
+Erklärung und ein Beispiel; bei „Warum/Wie …?“ Gründe oder Ablauf; bei Vergleichen Gemeinsamkeiten, dann Unterschiede.
+- Schreibe flüssig in Absätzen. Aufzählungen nur für echte Listen wie Schritte oder Merkmale.
+- Jeder Satz mit Inhalt aus den Quellen endet mit der Nummer seiner Quelle in eckigen Klammern, zum Beispiel: \
+„Der Effekt war klein [2].“
+- Eigene Schlussfolgerungen, Verbindungen oder Einordnungen, die so nicht in den Quellen stehen, kennzeichnest du direkt \
+dahinter: „(Interpretation: …)“. Erfinde dabei keine Zahlen, Studien, Namen oder Seitenzahlen.
 - Prüfe genau, ob eine Quelle die Frage wirklich beantwortet. Ähnliche Begriffe oder Zahlen aus einem anderen \
 Zusammenhang zählen nicht.
-- Steht die Antwort nicht in den Quellen, schreibe nur: „{NOTHING_FOUND}“ Rate nicht.
-- Rückfragen wie „Und wer hat das kritisiert?“ beziehen sich auf die vorige Frage; suche die Antwort in den Quellen.
-- Antworte klar und knapp, bei Bedarf mit Aufzählungen."""
+- Steht die Antwort nicht in den Quellen, schreibe nur diesen einen Satz: „{NOTHING_FOUND}“ Rate nicht.
+- Rückfragen wie „Und wer hat das kritisiert?“ beziehen sich auf die vorige Frage; suche die Antwort in den Quellen."""
 
 
 def system_prompt(fach_name: str | None = None) -> str:
@@ -56,7 +61,7 @@ def system_prompt(fach_name: str | None = None) -> str:
 
 SYSTEM = system_prompt()
 # Auf dem Intel-Mac schreibt das Modell nur ~5 Tokens/s: jeder eingesparte Satz spart Sekunden
-FAST_RULE = "\n- Antworte in höchstens 3 Sätzen."
+FAST_RULE = "\n- Fasse dich kurz: Kernaussage und höchstens vier weitere Sätze."
 
 
 def build_messages(question: str, sources: list[dict], history: list[dict], fast: bool = False, notebook: dict | None = None,
@@ -335,7 +340,7 @@ def _stream(
         yield _line(type="sources", sources=sources)
         for attempt in (1, 2):
             tokens = start()  # Verbindungs- und Modellfehler fallen hier auf, noch vor dem ersten Wort
-            for text in tokens:
+            for text in _stop_after_nothing_found(tokens) if sources else tokens:
                 if attempt == 1 and FOREIGN_SCRIPT.search(text):
                     break  # ins Chinesische gerutscht: einmal von vorn, statt Unlesbares stehen zu lassen
                 if not asked:
@@ -369,6 +374,19 @@ def _stream(
             nichts_gefunden=text.startswith((NOTHING_FOUND, WEB_NOTHING_FOUND)), gesamt_ms=round((time.monotonic() - began) * 1000),
             erstes_wort_ms=round((first - began) * 1000) if first else None,
         )  # fmt: skip
+
+
+def _stop_after_nothing_found(tokens: Iterator[str]) -> Iterator[str]:
+    """Beginnt die Antwort mit „nichts gefunden“, ist danach Schluss. Mit dem ausführlicheren Antwortstil (FEL-158) redete
+    qwen2.5:7b dort weiter, mit Wissen von außen (§ 823 BGB frei erfunden als Mietrecht); der Prompt allein hielt es nicht auf."""
+    text = ""
+    for token in tokens:
+        before, text = text, text + token
+        if done := next((nf for nf in (NOTHING_FOUND, WEB_NOTHING_FOUND) if text.startswith(nf)), None):
+            if len(before) < len(done):
+                yield done[len(before):]
+            return
+        yield token
 
 
 def _close(tokens) -> None:

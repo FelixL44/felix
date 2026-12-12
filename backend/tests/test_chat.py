@@ -99,7 +99,8 @@ def test_prompt_has_rules_numbered_sources_and_question(c, llm):
     model, messages = llm.calls[0]
     assert model == "qwen2.5:7b"
     assert messages[0]["role"] == "system"
-    for rule in ("auf Deutsch", "[2]", "Dazu habe ich in deinen Unterlagen nichts gefunden.", "Rate nicht", "Rückfragen"):
+    for rule in ("auf Deutsch", "[2]", "Dazu habe ich in deinen Unterlagen nichts gefunden.", "Rate nicht", "Rückfragen",
+                 "(Interpretation: …)", "Kernaussage"):
         assert rule in messages[0]["content"]
     assert "[1] piaget.txt, S. 2\n" in messages[-1]["content"]
     assert messages[-1]["content"].endswith("Frage: Ab wann gibt es Objektpermanenz?\n\nAntworte auf Deutsch.")
@@ -112,8 +113,8 @@ def test_fast_mode_uses_fewer_sources_and_short_answers(c, llm):
     events = ask(c, new_chat(c)["id"], "Objektpermanenz?")
     assert len(events[0]["sources"]) == 3
     assert "[4]" not in llm.calls[1][1][-1]["content"]
-    assert "höchstens 3 Sätzen" in llm.calls[1][1][0]["content"]
-    assert "höchstens 3 Sätzen" not in llm.calls[0][1][0]["content"] and "[5]" in llm.calls[0][1][-1]["content"]
+    assert "Fasse dich kurz" in llm.calls[1][1][0]["content"]
+    assert "Fasse dich kurz" not in llm.calls[0][1][0]["content"] and "[5]" in llm.calls[0][1][-1]["content"]
 
 
 def test_follow_up_question_sees_the_previous_question_but_not_the_answer(c, llm):
@@ -445,3 +446,19 @@ def test_migration_keeps_existing_chats_and_messages_unrestricted(tmp_path):
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     finally:
         conn.close()
+
+
+def test_nothing_found_ends_the_answer(c, llm):
+    """Nach „nichts gefunden“ schrieb qwen2.5:7b mit dem ausführlichen Stil Wissen von außen dazu: das wird abgeschnitten."""
+    llm.reply = ["Dazu habe ich in deinen ", "Unterlagen nichts gefunden. Aber ", "§ 823 BGB regelt die Miete."]
+    chat_id = new_chat(c)["id"]
+    events = ask(c, chat_id, "Was regelt § 823 BGB?")
+    assert "".join(e["text"] for e in events if e["type"] == "token") == chat.NOTHING_FOUND
+    assert c.get(f"/api/chats/{chat_id}").json()["messages"][1]["content"] == chat.NOTHING_FOUND
+    assert events[-1]["type"] == "done"
+
+
+def test_nothing_found_later_in_the_answer_is_kept(c, llm):
+    llm.reply = ["Objektpermanenz entsteht mit acht Monaten [1]. ", "Dazu habe ich in deinen Unterlagen nichts gefunden."]
+    events = ask(c, new_chat(c)["id"], "Objektpermanenz und Mond?")
+    assert "".join(e["text"] for e in events if e["type"] == "token").endswith("nichts gefunden.")

@@ -47,7 +47,7 @@ DEFAULTS = {
     # Karteikarten, Glossar, Abfragen: hier zählt Genauigkeit mehr als Tempo (qwen2.5:3b machte inhaltliche Fehler)
     "cards_model": RECOMMENDED_CHAT_MODEL,
     "embed_model": "bge-m3",
-    "temperature": 0.2,  # niedrig: sachlich, nah an den Quellen
+    "temperature": 0.4,  # sachlich, aber nicht eintönig (vorher 0.2; Antwortstil FEL-158)
     "num_ctx": 8192,  # Ollama-Standard (2048–4096) ist für Quellen + Verlauf zu klein
     "fast_mode": False,  # Schnellmodus: 3 statt 5 Quellen und knappe Antworten (für langsame Laptops)
     "web_search": False,  # Internetsuche: Chat sucht bei Exa statt in ihren Unterlagen (Schalter im Chat)

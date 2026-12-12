@@ -11,9 +11,9 @@ const HEADING = ['', 'mt-5 mb-2 text-xl font-semibold first:mt-0', 'mt-4 mb-1 te
 
 // Abgesetzte Formeln \[ … \] oder $$ … $$, auch über mehrere Zeilen
 const DISPLAY_MATH = /\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g
-// **fett**, Formeln und [n]; Formeln im Satz \( … \) oder $ … $ wie bei Pandoc (kein Leerzeichen innen am Rand,
-// keine Ziffer danach), damit „1 $ oder 20 $“ Text bleibt
-const TOKENS = /(\*\*[^*]+\*\*|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|\\\(.+?\\\)|\$[^\s$](?:[^$]*?[^\s$])?\$(?!\d)|\[\d+\]|\(Folie \d+\))/g
+// **fett**, Formeln, [n] und „(Interpretation: …)“; Formeln im Satz \( … \) oder $ … $ wie bei Pandoc (kein Leerzeichen
+// innen am Rand, keine Ziffer danach), damit „1 $ oder 20 $“ Text bleibt
+const TOKENS = /(\(Interpretation:[^()]*\)|\*\*[^*]+\*\*|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|\\\(.+?\\\)|\$[^\s$](?:[^$]*?[^\s$])?\$(?!\d)|\[\d+\]|\(Folie \d+\))/g
 
 /** Absätze, Aufzählungen, Überschriften, **fett** und Formeln ohne Markdown-Bibliothek; klappt auch mitten im Schreiben. */
 export function Markdown({ text, ...links }: { text: string } & Links) {
@@ -70,6 +70,14 @@ function block(b: Block, key: number, links: Links): ReactNode {
 
 function inline(text: string, links: Links = {}): ReactNode[] {
   return text.split(TOKENS).map((part, i) => {
+    // Eigene Deutung des Modells (nicht aus den Quellen): sichtbar abgesetzt, damit Belegtes und Gefolgertes nicht verschwimmen
+    const own = part.match(/^\(Interpretation:\s*([^()]*)\)$/)
+    if (own)
+      return (
+        <span key={i} className="text-gray-600 italic">
+          (<span className="smallcaps not-italic">Interpretation</span> {inline(own[1], links)})
+        </span>
+      )
     const bold = part.match(/^\*\*(.+)\*\*$/s)
     if (bold) return <strong key={i}>{bold[1]}</strong>
     const display = part.match(/^(?:\\\[([\s\S]+)\\\]|\$\$([\s\S]+)\$\$)$/)

@@ -16,7 +16,7 @@ def test_defaults_and_secret_key(client):
         "provider": "ollama",
         "ollama_url": "http://127.0.0.1:11434",
         "embed_model": "bge-m3",
-        "temperature": 0.2,
+        "temperature": 0.4,
         "num_ctx": 8192,
     }
     assert s["remote_warning"] is None and s["data_dir"].endswith("StudiRAG")
