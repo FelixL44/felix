@@ -279,7 +279,7 @@ class Indexer:
 
     def transcription(self) -> dict | None:
         """Laufende Transkription für /api/status: Datei, erledigter Anteil, geschätzte Restzeit in Sekunden,
-        bei Groq auch, wie lange Félix wegen des Rate-Limits wartet."""
+        bei Groq auch, wie lange Vivi wegen des Rate-Limits wartet."""
         current = self.current
         if current is None:
             return None
@@ -418,7 +418,7 @@ def _kill(pool: ProcessPoolExecutor) -> None:
 
 
 def setup_models() -> None:
-    """Einmalige Einrichtung mit Internet: Lesemodelle und Tokenizer. Die Modelle in Ollama lädt Félix danach in der App."""
+    """Einmalige Einrichtung mit Internet: Lesemodelle und Tokenizer. Die Modelle in Ollama lädt Vivi danach in der App."""
     from docling.utils.model_downloader import download_models
     from huggingface_hub import snapshot_download
 

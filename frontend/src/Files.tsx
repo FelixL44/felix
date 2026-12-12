@@ -75,7 +75,7 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     if (slideFiles.length) {
       const pick = await ask({
         title: 'Folien daneben zeigen?',
-        message: 'Félix zeigt die Folien links neben deiner Mitschrift. Mit „Folie“ fügst du einen Verweis auf die gerade sichtbare Folie ein.',
+        message: 'Vivi zeigt die Folien links neben deiner Mitschrift. Mit „Folie“ fügst du einen Verweis auf die gerade sichtbare Folie ein.',
         options: [...slideFiles.map((f) => ({ value: String(f.id), label: f.name })), { value: '', label: 'Ohne Folien' }],
         confirm: "Los geht's",
       })
@@ -100,7 +100,7 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
         (await ask({
           title: `„${file.name}“ mit Groq abschreiben?`,
           message:
-            'Die Aufnahme wird dafür ins Internet an Groq (USA) geschickt. Das ist viel schneller, aber nur für eigene Aufnahmen gedacht, z. B. wenn du mit Freundinnen lernst, und alle auf der Aufnahme müssen einverstanden sein. Vorlesungen bitte nicht: die schreibt Félix auf deinem Laptop ab.',
+            'Die Aufnahme wird dafür ins Internet an Groq (USA) geschickt. Das ist viel schneller, aber nur für eigene Aufnahmen gedacht, z. B. wenn du mit Freundinnen lernst, und alle auf der Aufnahme müssen einverstanden sein. Vorlesungen bitte nicht: die schreibt Vivi auf deinem Laptop ab.',
           confirm: 'An Groq schicken',
         })) === null
       )
@@ -113,7 +113,7 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
         // shortcut: 2–3 min je Teil aus dem Zusammenfassungs-Test auf dem i9 (CLAUDE.md, ~2 min je 7.000 Zeichen); nach dem Hardwaretest anpassen
         const confirmed = await ask({
           title: `Lernzusammenfassung aus „${file.name}“`,
-          message: `Félix verarbeitet die ganze Datei in ${parts} ${parts === 1 ? 'Teil' : 'Teilen'} im Hintergrund. `
+          message: `Vivi verarbeitet die ganze Datei in ${parts} ${parts === 1 ? 'Teil' : 'Teilen'} im Hintergrund. `
             + `Auf dem Intel-MacBook dauert ein Teil grob 2–3 Minuten, insgesamt also etwa ${duration(parts * 2)} bis ${duration(parts * 3)}; auf neueren Macs deutlich kürzer. `
             + 'Karteikarten- und Glossar-Aufträge warten so lange. Du kannst jederzeit abbrechen und später fortsetzen. '
             + 'Den Fortschritt und den Entwurf zum Prüfen findest du hier unter „Lernzusammenfassungen“.',
@@ -125,13 +125,13 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     async makeCards(file) {
       const count = await ask({
         title: `Karteikarten aus „${file.name}“`,
-        message: 'Félix schlägt Karten vor, du prüfst sie danach im Bereich „Karten“ unter „Vorschläge“. Das läuft im Hintergrund.',
+        message: 'Vivi schlägt Karten vor, du prüfst sie danach im Bereich „Karten“ unter „Vorschläge“. Das läuft im Hintergrund.',
         options: ['5', '10', '20'].map((n) => ({ value: n, label: `${n} Karten` })),
         confirm: 'Erstellen',
       })
       if (!count) return
       await run(() => send('POST', '/cards/generate', { file_id: file.id, count: Number(count) }))
-      notify(`Félix erstellt Karteikarten aus „${file.name}“. Du findest sie gleich unter „Karten“ → „Vorschläge“.`)
+      notify(`Vivi erstellt Karteikarten aus „${file.name}“. Du findest sie gleich unter „Karten“ → „Vorschläge“.`)
     },
     async newFolder(parent) {
       const name = await ask({ title: `Neuer Ordner in „${parent.name}“`, input: '', confirm: 'Anlegen' })
@@ -166,7 +166,7 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     drop(folderId, e) {
       e.preventDefault()
       e.stopPropagation()
-      // Verschieben nur, wenn Félix das Ziehen selbst gestartet hat; die Drag-Daten selbst kann jede Webseite fälschen
+      // Verschieben nur, wenn Vivi das Ziehen selbst gestartet hat; die Drag-Daten selbst kann jede Webseite fälschen
       const moved = dragged
       endDrag()
       if (moved) {

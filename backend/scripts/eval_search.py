@@ -76,7 +76,7 @@ def main() -> None:
 
 def evaluate_existing(data: Path, questions: Path, k: int, verbose: bool) -> None:
     if not (data / ".studirag" / "studirag.db").exists():
-        raise SystemExit(f"In {data} gibt es keine Daten von Félix.")
+        raise SystemExit(f"In {data} gibt es keine Daten von Vivi.")
     app = create_app(data, start_worker=False)
     with TestClient(app, base_url="http://127.0.0.1", headers={"X-Studirag": "1", "X-Felix-Token": app.state.session_token}) as client:
         counts = client.get("/api/status").json()["counts"]

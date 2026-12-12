@@ -1,5 +1,5 @@
 #!/bin/bash
-# Misst, wie schnell Félix auf diesem Laptop ist (5–30 Minuten). Lädt dafür einmalig ein kleineres
+# Misst, wie schnell Vivi auf diesem Laptop ist (5–30 Minuten). Lädt dafür einmalig ein kleineres
 # Vergleichsmodell (ca. 2 GB). Es werden keine eigenen Unterlagen benutzt oder verschickt.
 cd "$(dirname "$0")/backend" || exit 1
 pause() { read -rp "Zum Schließen Enter drücken …"; }

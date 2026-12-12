@@ -24,7 +24,7 @@ from studirag.fach import PAKETE  # noqa: E402
 from studirag.providers import ollama_embed  # noqa: E402
 
 TRAIN = make_jura.GERLAYQA.replace("bgb_eval.json", "bgb_train.json")
-EMBED_MODEL = "bge-m3"  # wie in den Einstellungen; passt es nicht, ignoriert Félix das Paket (fach.votes)
+EMBED_MODEL = "bge-m3"  # wie in den Einstellungen; passt es nicht, ignoriert Vivi das Paket (fach.votes)
 MAX_CHARS = 2000  # sehr lange Schilderungen kürzen; der Anfang trägt den Sachverhalt
 
 

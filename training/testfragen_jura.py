@@ -8,7 +8,7 @@ Aufruf (aus dem Projektordner, Schlüssel in training/.env):
     uv run --env-file training/.env training/testfragen_jura.py
 
 Je ausgewähltem Paragraphen aus testdata/Jura/Gesetze/ eine Frage, wie eine Studentin sie beim Lernen stellt,
-dazu Fragen außerhalb von Kauf- und Mietrecht (dort soll Félix „nichts gefunden“ sagen). Ergebnis:
+dazu Fragen außerhalb von Kauf- und Mietrecht (dort soll Vivi „nichts gefunden“ sagen). Ergebnis:
     testdata/questions_jura_lehrbuch.json       (Format wie questions_jura.json: question, file, pages, paragraphs)
     testdata/questions_jura_lehrbuch_none.json  (Format wie questions_none.json: Liste von Fragen)
 Messen: eval_answers.py --modul Jura --fach jura --fragen … --ohne …

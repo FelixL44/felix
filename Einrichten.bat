@@ -1,12 +1,12 @@
 @echo off
-rem Einmalige Einrichtung von Felix unter Windows, technischer Teil. Ollama und die Sprachmodelle richtet Felix danach in der App ein.
+rem Einmalige Einrichtung von Vivi unter Windows, technischer Teil. Ollama und die Sprachmodelle richtet Vivi danach in der App ein.
 rem shortcut: auf echtem Windows noch nicht getestet, nur die Mac-Einrichtung (Einrichten.command)
 cd /d "%~dp0"
-echo === Hallo, ich bin Felix! ===
+echo === Hallo, ich bin Vivi! ===
 echo Ich richte mich jetzt ein. Das dauert ein paar Minuten, danach oeffne ich mich von selbst.
 
 if not exist "frontend\dist\index.html" (
-  echo In diesem Ordner fehlt die Oberflaeche. Bitte eine fertige Version von Felix besorgen.
+  echo In diesem Ordner fehlt die Oberflaeche. Bitte eine fertige Version von Vivi besorgen.
   pause
   exit /b 1
 )

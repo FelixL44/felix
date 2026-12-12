@@ -115,7 +115,7 @@ def test_cloud_models_are_hidden_and_refused(monkeypatch):
         monkeypatch.setattr(providers.httpx, "post", lambda *a, show=show, **k: Mock(status_code=200, json=lambda: show))
         with pytest.raises(providers.ProviderError, match="Ollama-Cloud"):
             ollama.complete_json(name, [{"role": "user", "content": "Nur Testdaten"}], {})
-    assert sent == []  # kein Inhalt verlässt Félix
+    assert sent == []  # kein Inhalt verlässt Vivi
     with pytest.raises(providers.EmbedderUnavailable, match="Ollama-Cloud"):
         providers.ollama_embed(["Nur Testdaten"], "http://127.0.0.1:11434", "embed:cloud")
 

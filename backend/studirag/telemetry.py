@@ -54,7 +54,7 @@ def _version(v):
 
 
 def free_text(v):
-    """Einzige Ausnahme von der Inhaltsregel: was sie selbst ins Rückmeldefeld von Félix schreibt (mit Hinweis)."""
+    """Einzige Ausnahme von der Inhaltsregel: was sie selbst ins Rückmeldefeld von Vivi schreibt (mit Hinweis)."""
     return v.strip()[:1000] if isinstance(v, str) and v.strip() else DROP
 
 
@@ -102,7 +102,7 @@ ERROR = choice(
     "modell_nicht_erreichbar", "modell_fehlt", "modell_fehler", "unerwartet",
     "aktion_fehlgeschlagen", "oberflaeche_absturz",
 )  # fmt: skip
-# Félix fragt nach: abwechselnd, nach zwei Wochen einmal die Frage „Wie enttäuscht wärst du …“ (sehr/etwas/gar nicht)
+# Vivi fragt nach: abwechselnd, nach zwei Wochen einmal die Frage „Wie enttäuscht wärst du …“ (sehr/etwas/gar nicht)
 FEEDBACK = ("geholfen", "genervt", "enttaeuscht")
 WEEK = 7 * 86400
 PLACE = choice("einlesen", "chat", "karten", "glossar", "zusammenfassung", "abfrage", "einstellungen", "dateien", "oberflaeche", "sonst")
@@ -225,7 +225,7 @@ def close_open_sessions(conn: sqlite3.Connection) -> None:
 
 
 def feedback_question(s: dict, trigger: str, now: float) -> str | None:
-    """Welche Frage Félix jetzt stellt, oder None: höchstens 1× pro Woche, nach einer Lernrunde oder ab der 3. Sitzung."""
+    """Welche Frage Vivi jetzt stellt, oder None: höchstens 1× pro Woche, nach einer Lernrunde oder ab der 3. Sitzung."""
     if now - s["feedback_last"] < WEEK or (trigger == "start" and s["sessions"] < 3):
         return None
     if not s["feedback_pmf_asked"] and s["first_start"] and now - s["first_start"] >= 2 * WEEK:

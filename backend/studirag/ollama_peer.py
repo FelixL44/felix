@@ -39,7 +39,7 @@ def owns_connection(local, remote) -> bool:
 
 def request_options(body: dict) -> dict:
     verified = False
-    message = "Félix konnte die lokale Ollama-Verbindung nicht bestätigen. Bitte die installierte Ollama-App starten."
+    message = "Vivi konnte die lokale Ollama-Verbindung nicht bestätigen. Bitte die installierte Ollama-App starten."
 
     def trace(event, info):
         nonlocal verified

@@ -29,7 +29,7 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
     if (!options.length) return setError('Hier gibt es noch keine eingelesenen Dateien.')
     const file = await ask({
       title: 'Begriffe aus einer Datei sammeln',
-      message: 'Félix trägt Fachbegriffe mit kurzer Erklärung ins Glossar ein. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
+      message: 'Vivi trägt Fachbegriffe mit kurzer Erklärung ins Glossar ein. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
       options,
       confirm: 'Weiter',
     })
@@ -77,7 +77,7 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
 
       {running.map((j) => (
         <p key={j.id} role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
-          Félix sammelt Begriffe aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf den vorigen Auftrag)' : ''}
+          Vivi sammelt Begriffe aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf den vorigen Auftrag)' : ''}
           <CancelJob job={j} />
         </p>
       ))}
@@ -100,7 +100,7 @@ export function Glossary({ tree, moduleId, openSource }: Props) {
       )}
 
       {terms.length === 0 ? (
-        <p className="text-gray-600">Noch keine Begriffe. Lass Félix mit „Aus Datei sammeln“ welche heraussuchen, oder leg mit „Neuer Begriff“ selbst einen an.</p>
+        <p className="text-gray-600">Noch keine Begriffe. Lass Vivi mit „Aus Datei sammeln“ welche heraussuchen, oder leg mit „Neuer Begriff“ selbst einen an.</p>
       ) : shown.length === 0 ? (
         <p className="text-gray-600">Kein Begriff passt zu „{filter}“.</p>
       ) : (

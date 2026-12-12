@@ -11,7 +11,7 @@ type Props = {
   openFile: (file: FileItem) => void
 }
 
-/** Eingang: lose Dateien, die sie in kein Modul gelegt hat. Nach dem Einlesen schlägt Félix vor, wohin sie gehören. */
+/** Eingang: lose Dateien, die sie in kein Modul gelegt hat. Nach dem Einlesen schlägt Vivi vor, wohin sie gehören. */
 export function Inbox({ tree, run, upload, openFile }: Props) {
   const [suggested, setSuggested] = useState<Record<string, number[]>>({})
   const { ask, dialog } = useDialog()
@@ -82,10 +82,10 @@ export function Inbox({ tree, run, upload, openFile }: Props) {
         </label>
       </header>
       <p className="mb-6 text-gray-600">
-        Hier landen einzelne Dateien, die du in kein Modul gezogen hast. Sobald Félix eine gelesen hat, schlägt er vor, wohin sie gehört.
+        Hier landen einzelne Dateien, die du in kein Modul gezogen hast. Sobald Vivi eine gelesen hat, schlägt sie vor, wohin sie gehört.
       </p>
       {!hasModules && files.length > 0 && (
-        <p className="mb-4 rounded-md bg-blue-50 px-4 py-3 text-blue-800">Leg zuerst links ein Modul an, dann weiß Félix, wohin damit.</p>
+        <p className="mb-4 rounded-md bg-blue-50 px-4 py-3 text-blue-800">Leg zuerst links ein Modul an, dann weiß Vivi, wohin damit.</p>
       )}
 
       {files.length ? (
@@ -100,7 +100,7 @@ export function Inbox({ tree, run, upload, openFile }: Props) {
                 </button>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {reading ? (
-                    <span className="text-sm text-gray-500">Félix liest die Datei …</span>
+                    <span className="text-sm text-gray-500">Vivi liest die Datei …</span>
                   ) : s ? (
                     <>
                       <span className="text-sm text-gray-600">Gehört wohl zu</span>

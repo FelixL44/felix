@@ -131,7 +131,7 @@ def generate_summary(app, job: dict) -> int:
         parts = conn.execute("SELECT content FROM job_parts WHERE job_id = ? ORDER BY batch", (job["id"],)).fetchall()
         result = (
             f"# Lernzusammenfassung: {job['file']}\n\n"
-            "**KI-generiert von Félix. Bitte anhand der Quellen prüfen.**\n\n"
+            "**KI-generiert von Vivi. Bitte anhand der Quellen prüfen.**\n\n"
             + "\n\n".join(f"## Teil {n}\n\n{part[0]}" for n, part in enumerate(parts, 1)) + "\n"
         )
         with conn:

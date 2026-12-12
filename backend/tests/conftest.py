@@ -73,7 +73,7 @@ def data_dir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def telemetry_on(data_dir):
-    """Nutzungsstatistik schon vor dem Start erlaubt (sonst zählt Félix nichts, auch nicht app_start)."""
+    """Nutzungsstatistik schon vor dem Start erlaubt (sonst zählt Vivi nichts, auch nicht app_start)."""
     from studirag import settings
     from studirag.db import connect, migrate
 

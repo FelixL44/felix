@@ -14,7 +14,7 @@ test('saved note preserves the question, Markdown, formulas and the cited source
   const original = structuredClone(message)
   const note = chatNoteText('Teststärke', question, message)
 
-  assert.ok(note.startsWith('# Teststärke\n\n**KI-generiert von Félix.'))
+  assert.ok(note.startsWith('# Teststärke\n\n**KI-generiert von Vivi.'))
   assert.ok(note.includes(`## Frage\n\n${question}`))
   assert.ok(note.includes(`## Antwort\n\n${answer}`))
   assert.ok(note.includes('## Quellen\n\n- [2] Folien.pptx, Folie 4 — Statistik / Vorlesungsfolien'))

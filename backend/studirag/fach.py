@@ -6,7 +6,7 @@ die ähnlichsten stimmen für ihre Paragraphen ab. Gemessen auf 30 Testfragen: r
 12 → 19 von 30, ohne zusätzlichen Modellaufruf (die Frage wird für die Suche ohnehin eingebettet).
 
 Pakete baut training/fachpaket_jura.py nach studirag/fach/<fach>/ (nicht eingecheckt: aus GerLayQA abgeleitet,
-nur nichtkommerziell). Fehlt das Paket oder passt das Embedding-Modell nicht, sucht Félix wie ohne Fach.
+nur nichtkommerziell). Fehlt das Paket oder passt das Embedding-Modell nicht, sucht Vivi wie ohne Fach.
 """
 
 import json

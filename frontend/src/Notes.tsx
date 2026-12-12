@@ -105,7 +105,7 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
     change(t.slice(0, a) + s + t.slice(b), a + s.length)
   }
 
-  /** Gerade sichtbare Folie: bei PDFs fragt Félix pdf.js, bei PowerPoint die oberste sichtbare Folie in der Ansicht. */
+  /** Gerade sichtbare Folie: bei PDFs fragt Vivi pdf.js, bei PowerPoint die oberste sichtbare Folie in der Ansicht. */
   function pdf() {
     const frame = pane.current?.querySelector('iframe')?.contentWindow as (Window & { PDFViewerApplication?: { page: number } }) | null | undefined
     return frame?.PDFViewerApplication
@@ -198,7 +198,7 @@ export function Notes({ file, slides: firstSlides, slideFiles, onClose }: Props)
             </label>
           )}
           <span role="status" className={`text-sm ${saved === 'error' ? 'text-red-700' : 'text-gray-500'}`}>
-            {saved === 'saved' ? 'Gespeichert ✓' : saved === 'saving' ? 'Speichert …' : 'Nicht gespeichert. Läuft Félix noch?'}
+            {saved === 'saved' ? 'Gespeichert ✓' : saved === 'saving' ? 'Speichert …' : 'Nicht gespeichert. Läuft Vivi noch?'}
           </span>
           <button onClick={finish} className="rounded-full bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-700">
             Fertig

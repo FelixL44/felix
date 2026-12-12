@@ -87,7 +87,7 @@ def test_system_info_has_ram_and_os():
 
 
 def test_only_feedback_text_is_free():
-    """Einzige Ausnahme: was sie selbst in Félix' Rückfrage schreibt."""
+    """Einzige Ausnahme: was sie selbst in Vivi' Rückfrage schreibt."""
     free = {(n, f) for n, fields in EVENTS.items() for f, spec in fields.items() if getattr(spec, "free", False)}
     assert free == {("feedback", "text")}
     assert clean("feedback", {"frage": "genervt", "text": "  Das Laden dauert  "}) == {"frage": "genervt", "text": "Das Laden dauert"}
@@ -115,7 +115,7 @@ def test_prompt_counts_as_asked(client):
 
 
 def test_prompt_only_with_statistics(client):
-    """Ohne Zustimmung fragt Félix nicht nach: die Antwort käme nirgends an."""
+    """Ohne Zustimmung fragt Vivi nicht nach: die Antwort käme nirgends an."""
     assert client.post("/api/feedback/prompt", json={"trigger": "runde"}).json() == {"question": None}
 
 

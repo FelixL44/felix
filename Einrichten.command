@@ -1,9 +1,9 @@
 #!/bin/bash
-# Einmalige Einrichtung von Félix, technischer Teil (Python und Lesemodelle). Ollama und die Sprachmodelle richtet
-# Félix danach selbst in der App mit ihr ein.
+# Einmalige Einrichtung von Vivi, technischer Teil (Python und Lesemodelle). Ollama und die Sprachmodelle richtet
+# Vivi danach selbst in der App mit ihr ein.
 cd "$(dirname "$0")" || exit 1
 pause() { read -rp "Zum Schließen Enter drücken …"; }
-echo "=== Hallo, ich bin Félix! ==="
+echo "=== Hallo, ich bin Vivi! ==="
 echo "Ich richte mich jetzt ein. Das dauert ein paar Minuten, danach öffne ich mich von selbst."
 echo
 
@@ -11,7 +11,7 @@ echo
 xattr -dr com.apple.quarantine . 2>/dev/null
 
 if [ ! -f frontend/dist/index.html ]; then
-  echo "In diesem Ordner fehlt die Oberfläche (frontend/dist). Bitte eine fertige Version von Félix besorgen."
+  echo "In diesem Ordner fehlt die Oberfläche (frontend/dist). Bitte eine fertige Version von Vivi besorgen."
   pause; exit 1
 fi
 
@@ -28,7 +28,7 @@ echo "Installiere Programmbibliotheken (einige Minuten) …"
 
 echo
 echo "Fertig! Ich öffne mich jetzt, den Rest machen wir zusammen."
-echo "Später startest du mich mit einem Doppelklick auf „Félix.“ in diesem Ordner."
-echo "Tipp: Zieh „Félix.“ in dein Dock, dann bin ich immer griffbereit."
-open "../Félix..app"
+echo "Später startest du mich mit einem Doppelklick auf „Vivi.“ in diesem Ordner."
+echo "Tipp: Zieh „Vivi.“ in dein Dock, dann bin ich immer griffbereit."
+open "../Vivi..app"
 pause

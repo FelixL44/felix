@@ -20,7 +20,7 @@ FOREIGN_SCRIPT = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
 EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
 CLOUD = ("Dieses Modell läuft in der Ollama-Cloud, nicht auf diesem Rechner: Ollama würde deine Unterlagen an ollama.com "
-         "schicken. Félix nutzt nur lokale Modelle. Bitte in den Einstellungen ein lokales Modell wählen.")
+         "schicken. Vivi nutzt nur lokale Modelle. Bitte in den Einstellungen ein lokales Modell wählen.")
 
 
 def is_cloud(name: str, info: dict) -> bool:
@@ -52,7 +52,7 @@ def local_url(url: str) -> str:
             return str(parsed.copy_with(host="127.0.0.1" if parsed.host == "localhost" else parsed.host)).rstrip("/")
     except (httpx.InvalidURL, ValueError, TypeError):
         pass
-    raise ProviderError("Félix erlaubt nur Modell-Server auf diesem Rechner. Bitte eine lokale Adresse mit 127.0.0.1, localhost oder [::1] verwenden.")
+    raise ProviderError("Vivi erlaubt nur Modell-Server auf diesem Rechner. Bitte eine lokale Adresse mit 127.0.0.1, localhost oder [::1] verwenden.")
 
 
 def short(name: str) -> str:
@@ -269,7 +269,7 @@ class OpenAICompatible:
         if not settings["openai_url"]:
             raise ProviderError("Bitte in den Einstellungen die Adresse des Servers eintragen (meist mit /v1 am Ende).")
         self.url, self.settings = local_url(settings["openai_url"]), settings
-        # Ollamas eigene /v1-Schnittstelle nur über den Ollama-Provider: nur dort prüft Félix Cloud-Modelle per /api/show
+        # Ollamas eigene /v1-Schnittstelle nur über den Ollama-Provider: nur dort prüft Vivi Cloud-Modelle per /api/show
         # und den annehmenden Prozess (ollama_peer). Über /v1 könnte ein Cloud-Modell Unterlagen an ollama.com geben.
         try:
             ollama = httpx.URL(local_url(settings["ollama_url"]))
@@ -278,7 +278,7 @@ class OpenAICompatible:
         own = httpx.URL(self.url)
         if ollama is not None and own.port == ollama.port:  # beide sind per local_url Loopback: gleicher Port = Ollama (auch [::1] vs. 127.0.0.1)
             raise ProviderError("Diese Adresse ist Ollama. Bitte bei „Wo läuft das Modell?“ die Option „Ollama auf diesem Rechner“ wählen: "
-                                "nur dort kann Félix Cloud-Modelle zuverlässig erkennen und ablehnen.")
+                                "nur dort kann Vivi Cloud-Modelle zuverlässig erkennen und ablehnen.")
         self.headers = {"Authorization": f"Bearer {settings['openai_api_key']}"} if settings["openai_api_key"] else {}
 
     def _error(self, status: int, detail: str) -> ProviderError:

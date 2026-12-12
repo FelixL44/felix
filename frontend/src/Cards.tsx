@@ -3,7 +3,7 @@ import { api, folderPaths, send, track, type Card, type CardSource, type Tree } 
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { Rich } from './Markdown'
-import { Felix } from './Onboarding'
+import { Vivi } from './Onboarding'
 import { CancelJob, JobFailures, useJobs } from './Jobs'
 import { confetti, play } from './reward'
 
@@ -35,7 +35,7 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
     if (!options.length) return setError('Hier gibt es noch keine eingelesenen Dateien.')
     const file = await ask({
       title: 'Karteikarten aus einer Datei erstellen',
-      message: 'Félix schlägt Karten vor, du prüfst sie danach unter „Vorschläge“. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
+      message: 'Vivi schlägt Karten vor, du prüfst sie danach unter „Vorschläge“. Das läuft im Hintergrund und kann auf älteren Laptops einige Minuten dauern.',
       options,
       confirm: 'Weiter',
     })
@@ -101,14 +101,14 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
 
       {running.map((j) => (
         <p key={j.id} role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
-          Félix erstellt Karten aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf die vorige Datei)' : ''}
+          Vivi erstellt Karten aus „{j.file}“ … {j.status === 'waiting' ? '(wartet auf die vorige Datei)' : ''}
           <CancelJob job={j} />
         </p>
       ))}
       {short && (
         <p role="status" className="mb-3 rounded-md bg-blue-50 px-4 py-2 text-blue-800">
           Aus „{short.file}“ sind {short.created} von {short.count} Karten übrig geblieben. Doppelte oder unbrauchbare Vorschläge und
-          Fragen, die es aus dieser Datei schon gibt, hat Félix aussortiert; du findest die Karten unter „Vorschläge“.
+          Fragen, die es aus dieser Datei schon gibt, hat Vivi aussortiert; du findest die Karten unter „Vorschläge“.
         </p>
       )}
       <JobFailures jobs={jobs} error={jobError} />
@@ -166,7 +166,7 @@ export function Cards({ tree, name, moduleId, openSource, onRoundDone }: Props) 
             </ul>
           </>
         ) : (
-          <p className="text-gray-600">Keine Vorschläge offen. Mit „Aus Datei erstellen“ schlägt Félix Karten aus deinen Unterlagen vor.</p>
+          <p className="text-gray-600">Keine Vorschläge offen. Mit „Aus Datei erstellen“ schlägt Vivi Karten aus deinen Unterlagen vor.</p>
         ))}
 
       {editing && (
@@ -263,7 +263,7 @@ function Learn({ name, cards, reload, act, openSource, onRoundDone }: { name: st
   if (!card)
     return (
       <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
-        <Felix mood="party" className="mx-auto mb-3 h-24" />
+        <Vivi mood="happy" className="mx-auto mb-3 h-32" />
         <p className="mb-2 text-xl font-semibold">Runde geschafft{name ? `, ${name}` : ''}!</p>
         <p className="mb-6 text-gray-600">
           {stats.known} gut, {stats.weak} weniger gut{stats.removed ? `, ${stats.removed} verworfen` : ''}. Beim nächsten Mal kommen die
@@ -360,7 +360,7 @@ function CardRow({ card, openSource, children }: { card: Card; openSource: (s: C
 
 const Empty = () => (
   <p className="text-gray-600">
-    Noch keine Karten. Leg mit „Neue Karte“ eine an, lass Félix mit „Aus Datei erstellen“ welche vorschlagen, oder speichere im Chat
+    Noch keine Karten. Leg mit „Neue Karte“ eine an, lass Vivi mit „Aus Datei erstellen“ welche vorschlagen, oder speichere im Chat
     eine Antwort als Karte.
   </p>
 )

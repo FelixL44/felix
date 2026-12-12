@@ -132,7 +132,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
       </header>
       <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">
         <p className="mr-auto text-gray-600">
-          Félix stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
+          Vivi stellt dir Fragen zu zufälligen Stellen aus {moduleId === null ? 'allen Modulen' : 'diesem Modul'} und sagt dir, ob deine
           Antwort stimmt.
         </p>
         <div role="group" aria-label="Art der Fragen" className="flex gap-0.5">
@@ -160,7 +160,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
 
       {!question && !error && (
         <p role="status" className="rounded-lg border border-gray-200 bg-white p-8 text-gray-600">
-          Félix denkt sich eine Frage aus … Auf älteren Laptops kann das bis zu einer Minute dauern.
+          Vivi denkt sich eine Frage aus … Auf älteren Laptops kann das bis zu einer Minute dauern.
         </p>
       )}
 
@@ -221,7 +221,7 @@ export function Quiz({ name, moduleId, choice, setChoice, openSource }: Props) {
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {grading && (
                   <span role="status" className="mr-auto text-gray-600">
-                    Félix prüft deine Antwort …
+                    Vivi prüft deine Antwort …
                   </span>
                 )}
                 <button type="button" className={button} disabled={grading} onClick={dontKnow}>

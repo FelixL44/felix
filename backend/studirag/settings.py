@@ -51,13 +51,13 @@ DEFAULTS = {
     "num_ctx": 8192,  # Ollama-Standard (2048–4096) ist für Quellen + Verlauf zu klein
     "fast_mode": False,  # Schnellmodus: 3 statt 5 Quellen und knappe Antworten (für langsame Laptops)
     "web_search": False,  # Internetsuche: Chat sucht bei Exa statt in ihren Unterlagen (Schalter im Chat)
-    "theme": "system",  # Darstellung: system | light | dark
+    "theme": "light",  # Darstellung: system | light | dark; Standard hell (Wunsch des Auftraggebers, 12.12.2026)
     "sound": "retro",  # Ton bei richtigen Antworten und geschafften Runden (frontend/src/reward.ts); off = aus
-    "user_name": "",  # so spricht Félix sie an
+    "user_name": "",  # so spricht Vivi sie an
     "onboarded": False,  # Begrüßung, Einrichtung und Rundgang einmal durchlaufen
     "sessions": 0,  # Anzahl App-Starts (nur intern, nicht über die API änderbar)
     "first_start": 0.0,  # Unix-Zeit des ersten Starts (intern)
-    "feedback_last": 0.0,  # wann Félix zuletzt nach Rückmeldung gefragt hat (intern, höchstens 1× pro Woche)
+    "feedback_last": 0.0,  # wann Vivi zuletzt nach Rückmeldung gefragt hat (intern, höchstens 1× pro Woche)
     "feedback_count": 0,  # wie oft (intern; die Fragen wechseln sich ab)
     "feedback_pmf_asked": False,  # „Wie enttäuscht wärst du …“ schon gefragt (intern)
     "telemetry": None,  # anonyme Nutzungsstatistik: None = noch nicht gefragt, True/False = ihre Wahl (Standard aus)
@@ -87,7 +87,7 @@ def remote_warning(s: dict) -> str | None:
         if s["provider"] == "openai":
             local_url(s["openai_url"])
     except ProviderError:
-        return "Die gespeicherte Modell-Adresse wurde blockiert. Félix nutzt nur Server auf diesem Rechner. Bitte unter Einstellungen eine lokale Adresse eintragen."
+        return "Die gespeicherte Modell-Adresse wurde blockiert. Vivi nutzt nur Server auf diesem Rechner. Bitte unter Einstellungen eine lokale Adresse eintragen."
     return None
 
 
@@ -212,8 +212,8 @@ def problems(s: dict) -> list[dict]:
                         "erst nach Minuten. Für schnelle Antworten ein Modell ohne Denkmodus wählen, z. B. qwen2.5:7b.",
                     }
                 )
-        except ProviderError as e:  # z. B. Cloud-Modell: dann sendet Félix damit nichts
-            found.append({"title": f"„{s['chat_model']}“ kann Félix nicht verwenden", "help": str(e)})
+        except ProviderError as e:  # z. B. Cloud-Modell: dann sendet Vivi damit nichts
+            found.append({"title": f"„{s['chat_model']}“ kann Vivi nicht verwenden", "help": str(e)})
     elif s["provider"] == "openai":
         try:
             if s["chat_model"] not in get_provider(s).list_models():
@@ -231,7 +231,7 @@ class PromptIn(BaseModel):
 
 @router.post("/feedback/prompt")
 def feedback_prompt(body: PromptIn, s: Store = Depends(store)):
-    """Soll Félix jetzt nach Rückmeldung fragen? Wenn ja, zählt die Frage als gestellt (auch wenn sie „Jetzt nicht“ sagt)."""
+    """Soll Vivi jetzt nach Rückmeldung fragen? Wenn ja, zählt die Frage als gestellt (auch wenn sie „Jetzt nicht“ sagt)."""
     current = load(s.conn)
     now = time.time()
     question = feedback_question(current, body.trigger, now)

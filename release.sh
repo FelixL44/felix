@@ -1,11 +1,11 @@
 #!/bin/bash
-# Baut eine Testversion von Félix als ZIP in release/: fertige Oberfläche, ohne Entwicklerdateien und Testdaten.
+# Baut eine Testversion von Vivi als ZIP in release/: fertige Oberfläche, ohne Entwicklerdateien und Testdaten.
 set -euo pipefail
 cd "$(dirname "$0")"
 (cd frontend && npm run build)
 
-STAGE="release/Felix"  # ohne Akzent: unter Windows vertragen manche Programme Sonderzeichen im Pfad schlecht
-ZIP="release/Felix-$(date +%Y-%m-%d).zip"
+STAGE="release/Vivi"  # ohne Akzent: unter Windows vertragen manche Programme Sonderzeichen im Pfad schlecht
+ZIP="release/Vivi-$(date +%Y-%m-%d).zip"
 rm -rf "$STAGE" "$ZIP"
 mkdir -p "$STAGE"
 rsync -a \

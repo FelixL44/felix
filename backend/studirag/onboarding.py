@@ -1,4 +1,4 @@
-"""Einrichtung in der App: Läuft Ollama? Sind die Modelle da? Fehlende Modelle lädt Félix mit Fortschrittsanzeige.
+"""Einrichtung in der App: Läuft Ollama? Sind die Modelle da? Fehlende Modelle lädt Vivi mit Fortschrittsanzeige.
 
 Ollama selbst muss sie von Hand installieren (eine App darf keine Programme installieren), den Rest erledigt ein Knopf.
 """

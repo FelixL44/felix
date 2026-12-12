@@ -1,4 +1,4 @@
-"""Tempotest: Wie schnell ist Félix auf diesem Rechner?
+"""Tempotest: Wie schnell ist Vivi auf diesem Rechner?
 
 Misst mit zwei kleinen Beispieldateien das Einlesen (Text-PDF und Scan), die Embeddings und die Antwortzeit
 der Chat-Modelle mit einem echten Chat-Prompt (5 Quellen + Frage). Ollama muss laufen.

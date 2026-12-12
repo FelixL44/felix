@@ -1,46 +1,46 @@
-# Félix. – dein Lernassistent für die eigenen Unterlagen
+# Vivi. – dein Lernassistent für die eigenen Unterlagen
 
-Félix ordnet deine Vorlesungsfolien, Skripte und Paper nach Modulen und beantwortet Fragen dazu. Jede Antwort zeigt,
+Vivi ordnet deine Vorlesungsfolien, Skripte und Paper nach Modulen und beantwortet Fragen dazu. Jede Antwort zeigt,
 auf welche Stelle in deinen Unterlagen sie sich stützt. Ein Klick darauf öffnet die Datei genau an dieser Seite.
 
 **Deine Unterlagen bleiben auf deinem Laptop.** Deine Dateien, die Suche und das Sprachmodell laufen nur hier; keine Datei,
 kein Dateiname, keine Frage und keine Antwort wird ins Internet geschickt. Damit erfüllst du die Regel deiner Uni, Skripte und
-Paper nicht in KI-Dienste außerhalb der EU zu laden. Wenn du einen YouTube-Link importierst, ruft Félix gezielt dessen
+Paper nicht in KI-Dienste außerhalb der EU zu laden. Wenn du einen YouTube-Link importierst, ruft Vivi gezielt dessen
 öffentliche Untertitel bei YouTube ab; lokale Unterlagen und Fragen werden dabei nicht gesendet. Zusätzlich gibt es,
 nur mit deiner Zustimmung, eine anonyme Nutzungsstatistik (siehe „Datenschutz“ unten).
 
-Félix akzeptiert nur Modell-Server auf `127.0.0.1`, `localhost` oder `[::1]`. Auch dort bitte **lokal ausgeführte Modelle**
-wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst Inhalte weiterleitet, kann Félix nicht kontrollieren.
+Vivi akzeptiert nur Modell-Server auf `127.0.0.1`, `localhost` oder `[::1]`. Auch dort bitte **lokal ausgeführte Modelle**
+wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst Inhalte weiterleitet, kann Vivi nicht kontrollieren.
 
 ---
 
 ## 1. Einmal einrichten (ca. 30–60 Minuten, braucht Internet)
 
-1. Leg den Ordner **Felix** an einen festen Ort, z. B. in deinen Ordner „Dokumente“. Später nicht mehr verschieben.
+1. Leg den Ordner **Vivi** an einen festen Ort, z. B. in deinen Ordner „Dokumente“. Später nicht mehr verschieben.
 2. Öffne den Ordner und klicke mit der **rechten Maustaste** auf **Einrichten.command** → **Öffnen** → **Öffnen**.
    - Kommt stattdessen die Meldung „kann nicht geöffnet werden“: Öffne **Systemeinstellungen → Datenschutz & Sicherheit**,
      scrolle nach unten und klicke bei „Einrichten.command“ auf **Dennoch öffnen**.
-3. Es öffnet sich ein Fenster mit Text. Das ist normal: Félix installiert dort seine Programmteile (einige Minuten).
-4. Danach öffnet sich Félix von selbst, begrüßt dich und richtet den Rest mit dir ein: Er zeigt dir, wo du **Ollama**
-   herunterlädst (das Programm, in dem das Sprachmodell läuft), merkt von selbst, wenn es läuft, und lädt dann seine
-   Modelle (ca. 6 GB) mit Fortschrittsbalken. Zum Schluss zeigt er dir in einem kurzen Rundgang alles, was er kann.
+3. Es öffnet sich ein Fenster mit Text. Das ist normal: Vivi installiert dort ihre Programmteile (einige Minuten).
+4. Danach öffnet sich Vivi von selbst, begrüßt dich und richtet den Rest mit dir ein: Sie zeigt dir, wo du **Ollama**
+   herunterlädst (das Programm, in dem das Sprachmodell läuft), merkt von selbst, wenn es läuft, und lädt dann ihre
+   Modelle (ca. 6 GB) mit Fortschrittsbalken. Zum Schluss zeigt sie dir in einem kurzen Rundgang alles, was sie kann.
 
-## 2. Félix starten
+## 2. Vivi starten
 
-- Doppelklick auf **Félix.** im Ordner Felix. Es öffnet sich ein eigenes Fenster.
-- **Tipp:** Zieh **Félix.** aus dem Ordner in dein **Dock**. Dann startest du es wie jedes andere Programm.
-- Ollama sollte laufen (Lama in der Menüleiste). Félix versucht, es selbst zu starten.
+- Doppelklick auf **Vivi.** im Ordner Vivi. Es öffnet sich ein eigenes Fenster.
+- **Tipp:** Zieh **Vivi.** aus dem Ordner in dein **Dock**. Dann startest du es wie jedes andere Programm.
+- Ollama sollte laufen (Lama in der Menüleiste). Vivi versucht, es selbst zu starten.
 - Beenden: einfach das Fenster schließen.
 
 Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster dabei offen lassen.
 
-## 3. So benutzt du Félix
+## 3. So benutzt du Vivi
 
 **Unterlagen ablegen (Bereich „Dateien“)**
 - Links auf **+ Neues Modul**, z. B. „Entwicklungspsychologie“. Darin findest du schon die Ordner Vorlesungsfolien, Paper und Notizen.
 - Dateien oder ganze Ordner aus dem Finder **ins Fenster ziehen**. Auf einen Ordner gezogen, landen sie direkt dort.
 - Hast du schon einen fertigen Ordner pro Fach? Zieh ihn auf die **Modulliste links**, dann wird er ein neues Modul.
-- Einzelne Dateien, bei denen du nicht weißt wohin: einfach auf die Modulliste oder auf **Eingang** ziehen. Sobald Félix sie gelesen hat,
+- Einzelne Dateien, bei denen du nicht weißt wohin: einfach auf die Modulliste oder auf **Eingang** ziehen. Sobald Vivi sie gelesen hat,
   schlägt er Modul und Ordner vor; ein Klick sortiert sie ein.
 - Neue Dateien werden im Hintergrund gelesen. Unten links steht „Lese Dateien ein …“, bei den Dateien „wartet“ oder
   „wird gelesen“. Bei vielen oder langen Dateien kann das beim ersten Mal eine Weile dauern. Du kannst trotzdem weiterarbeiten.
@@ -48,7 +48,7 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 
 **Lernzusammenfassung aus einer Datei (Bereich „Dateien“)**
 - Bei einer eingelesenen Datei die Aktionen mit der Maus oder Tastatur-Fokus einblenden und **Lernzusammenfassung erstellen** wählen.
-  Félix verarbeitet alle eingelesenen Textabschnitte der Datei. Bei langen Unterlagen kann das auf älteren Laptops lange dauern.
+  Vivi verarbeitet alle eingelesenen Textabschnitte der Datei. Bei langen Unterlagen kann das auf älteren Laptops lange dauern.
 - Unter **Lernzusammenfassungen** siehst du den Fortschritt. **Entwurf prüfen** öffnet das Ergebnis mit Datei- und Seitenbelegen
   (bei Textdateien mit Abschnittsnamen). Vorschau ausschalten, um den Text zu bearbeiten.
 - **Prüfe Aussagen und Belege am Original.** Auch wenn alle Textabschnitte verarbeitet wurden, kann das Modell Inhalte auslassen,
@@ -77,9 +77,9 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 **YouTube als Quelle im Notebook**
 
 - **YouTube** wählen, Video-Link und auf Wunsch einen Namen eingeben, dann **Importieren**.
-  Erst dieser Klick verbindet Félix mit YouTube, um vorhandene Untertitel abzurufen. Lokale Unterlagen, Notizen und Fragen
+  Erst dieser Klick verbindet Vivi mit YouTube, um vorhandene Untertitel abzurufen. Lokale Unterlagen, Notizen und Fragen
   werden dabei nicht gesendet. Ein geöffnetes Notebook lädt keinen YouTube-Player und keine Vorschaubilder.
-- Félix bevorzugt deutsche, danach englische Untertitel; sonst nutzt er eine verfügbare Sprache. Der Text wird unverändert
+- Vivi bevorzugt deutsche, danach englische Untertitel; sonst nutzt sie eine verfügbare Sprache. Der Text wird unverändert
   in seiner Sprache als lokale Markdown-Datei gespeichert, mit Zeitmarken je Minute. Der Chat antwortet weiterhin auf Deutsch.
 - Ein bereits importiertes Video desselben Moduls wird verknüpft. Danach lassen sich seine gespeicherten Untertitel auch
   offline durchsuchen. **Auf YouTube öffnen** öffnet das Original erst auf deinen Klick.
@@ -90,28 +90,28 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 **Fragen stellen (Bereich „Chat“)**
 - Links ein Modul wählen oder **Alle Module**. Bei einem neuen Chat kannst du oben auch einen einzelnen Ordner wählen.
 - Für eine bestimmte Auswahl: **Nur ausgewählte Dateien verwenden** anhaken und eine oder mehrere eingelesene Dateien wählen.
-  Félix sucht dann nur darin; die Auswahl bleibt mit dem Chat gespeichert und ist unter **Ausgewählte Dateien ansehen** sichtbar.
+  Vivi sucht dann nur darin; die Auswahl bleibt mit dem Chat gespeichert und ist unter **Ausgewählte Dateien ansehen** sichtbar.
   Direkt bei einer Datei geht es auch über **Mit dieser Datei chatten** (Aktionen mit der Maus oder Tastatur-Fokus einblenden).
   Für eine andere Auswahl einen neuen Chat starten. Gelöschte oder aus dem gewählten Bereich verschobene Dateien werden nicht
-  durch andere Quellen ersetzt; ist keine ausgewählte Datei mehr durchsuchbar, sagt Félix das ausdrücklich.
-- Frage eintippen, Enter drücken. Sofort erscheinen die Stellen, die Félix gefunden hat: Du kannst schon darin lesen
-  (Klick öffnet die Datei), während Félix die Antwort schreibt. Die Antwort erscheint dann Wort für Wort.
+  durch andere Quellen ersetzt; ist keine ausgewählte Datei mehr durchsuchbar, sagt Vivi das ausdrücklich.
+- Frage eintippen, Enter drücken. Sofort erscheinen die Stellen, die Vivi gefunden hat: Du kannst schon darin lesen
+  (Klick öffnet die Datei), während Vivi die Antwort schreibt. Die Antwort erscheint dann Wort für Wort.
 - Die kleinen Zahlen **[1]** und die Liste darunter sind die Belege. Mit der Maus darüber siehst du einen Ausschnitt,
   ein Klick öffnet die Datei an der Stelle, und die Stelle ist gelb markiert (bei eingescannten PDFs nur die Seite).
 - **Prüf wichtige Aussagen kurz an der Quelle nach.** Das Modell kann sich irren, die Belege machen das schnell sichtbar.
-- Steht etwas nicht in deinen Unterlagen, antwortet Félix: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
-- Bricht das Modell wegen seines Ausgabelimits ab oder endet die Übertragung vom Modell zu früh, zeigt Félix eine Warnung.
+- Steht etwas nicht in deinen Unterlagen, antwortet Vivi: „Dazu habe ich in deinen Unterlagen nichts gefunden.“
+- Bricht das Modell wegen seines Ausgabelimits ab oder endet die Übertragung vom Modell zu früh, zeigt Vivi eine Warnung.
   Eine schon begonnene Antwort bleibt mit Abbruchhinweis und Quellen im Chat erhalten. Versuche eine kürzere Frage.
   Leere Antworten werden als Fehler gemeldet; unvollständige Modellausgaben für Karten, Glossar und Abfragen werden verworfen.
 - **Als Notiz speichern** unter einer fertigen Antwort: Modul und Namen wählen. Frage, Antwort und Quellen landen als
   Markdown-Datei im Ordner „Notizen“, mit dem Hinweis „KI-generiert“. Die Notiz öffnet sich zum Prüfen und Bearbeiten;
-  erst mit **Fertig** liest Félix sie für die Suche und Lernfunktionen ein. Der ursprüngliche Chat bleibt erhalten.
+  erst mit **Fertig** liest Vivi sie für die Suche und Lernfunktionen ein. Der ursprüngliche Chat bleibt erhalten.
 - Auf älteren Laptops kann die erste Antwort eine Minute und länger dauern. **Schnellmodus** (Haken oben rechts im Chat):
-  Félix liest nur die 3 besten Stellen statt 5 und antwortet knapper. Das ist spürbar schneller, findet aber etwas
+  Vivi liest nur die 3 besten Stellen statt 5 und antwortet knapper. Das ist spürbar schneller, findet aber etwas
   seltener die richtige Stelle. Bei wichtigen Fragen ohne Schnellmodus nachfragen.
 
 **Suchen (Feld oben links)**
-- Ein Wort oder eine Frage eintippen, Enter. Félix zeigt die passenden Stellen aus allen Modulen, das Wort ist markiert.
+- Ein Wort oder eine Frage eintippen, Enter. Vivi zeigt die passenden Stellen aus allen Modulen, das Wort ist markiert.
 - Ein Klick auf den Dateinamen öffnet die Datei an der Stelle. Gefunden wird auch, was nur sinngemäß passt
   (z. B. „object permanence“ zu „Objektpermanenz“).
 
@@ -120,7 +120,7 @@ Lieber im Browser? Dann **start.command** doppelklicken. Das Terminal-Fenster da
 Links ein Modul wählen. Oben wählst du zwischen **Karteikarten**, **Frag mich ab** und **Glossar**.
 
 *Karteikarten:* Jedes Modul hat seinen eigenen Karteikasten. Karten entstehen auf drei Wegen:
-- **Aus Datei erstellen**: Félix schlägt Karten aus einer Vorlesung oder einem Paper vor. Das läuft im Hintergrund und kann
+- **Aus Datei erstellen**: Vivi schlägt Karten aus einer Vorlesung oder einem Paper vor. Das läuft im Hintergrund und kann
   ein paar Minuten dauern. Die Vorschläge findest du dann unter **Vorschläge**: übernehmen, bearbeiten oder verwerfen.
   (Auch im Bereich „Dateien“ an jeder Datei: mit der Maus darüber → **Karteikarten**.)
 - **Aus dem Chat oder der Abfrage**: **Als Karteikarte speichern**.
@@ -133,34 +133,34 @@ kommt in jeder Runde zuerst dran. Bei „Frag mich ab“ mit Multiple Choice wä
 Richtige Antworten klingen kurz, eine geschaffte Runde gibt eine kleine Fanfare mit Konfetti. Den Ton wählst oder
 schaltest du unter **Einstellungen → Töne** aus.
 
-*Frag mich ab:* Félix stellt dir eine Frage zu einer zufälligen Stelle aus deinen Unterlagen. Bei **Multiple Choice** wählst du
-eine von vier Antworten und siehst sofort, ob sie stimmt. Bei **Freie Antwort** antwortest du in eigenen Worten, Félix sagt
-**Richtig**, **Teilweise richtig** oder **Leider nicht richtig** (dauert auf älteren Laptops etwas). In beiden Fällen zeigt Félix,
-was in deinen Unterlagen steht, mit Quelle. Die nächste Frage bereitet Félix schon vor, während du antwortest.
+*Frag mich ab:* Vivi stellt dir eine Frage zu einer zufälligen Stelle aus deinen Unterlagen. Bei **Multiple Choice** wählst du
+eine von vier Antworten und siehst sofort, ob sie stimmt. Bei **Freie Antwort** antwortest du in eigenen Worten, Vivi sagt
+**Richtig**, **Teilweise richtig** oder **Leider nicht richtig** (dauert auf älteren Laptops etwas). In beiden Fällen zeigt Vivi,
+was in deinen Unterlagen steht, mit Quelle. Die nächste Frage bereitet Vivi schon vor, während du antwortest.
 
 **Mitschreiben in der Vorlesung (Bereich „Dateien“)**
 - Im Modul auf **Mitschreiben**: Namen eingeben, auf Wunsch die Folien daneben wählen.
 - Schreib einfach los. **Fett**: ⌘B oder Knopf **B**. **Überschrift** und **• Punkt** über die Knöpfe; Enter setzt eine
   Aufzählung fort, Enter auf einem leeren Punkt beendet sie. **Folie** fügt einen Verweis auf die gerade sichtbare Folie ein; in der Ansicht springt ein Klick darauf zur Folie.
-  Unter dem Titel merkt sich Félix, welche Folien dazugehören, und zeigt sie beim nächsten Öffnen wieder daneben.
+  Unter dem Titel merkt sich Vivi, welche Folien dazugehören, und zeigt sie beim nächsten Öffnen wieder daneben.
 - Klickst du hinaus, siehst du die Mitschrift schön dargestellt; ein Klick hinein, und du schreibst weiter.
-- Félix speichert von selbst. Mit **Fertig** liest er die Mitschrift ein: danach kennt der Chat sie, und unter „Lernen“
+- Vivi speichert von selbst. Mit **Fertig** liest sie die Mitschrift ein: danach kennt der Chat sie, und unter „Lernen“
   kannst du Karteikarten daraus erstellen. Die Mitschrift liegt als Datei im Ordner „Notizen“; **Bearbeiten** öffnet sie wieder.
 
-*Glossar:* Fachbegriffe mit kurzer Erklärung und Quelle, alphabetisch. **Aus Datei sammeln** lässt Félix die Begriffe einer
+*Glossar:* Fachbegriffe mit kurzer Erklärung und Quelle, alphabetisch. **Aus Datei sammeln** lässt Vivi die Begriffe einer
 Datei heraussuchen, **Neuer Begriff** legt selbst einen an. Über das Suchfeld findest du einen Begriff schnell wieder.
 
-Prüf, was Félix vorschlägt, kurz nach: Das Modell kann sich irren, deshalb steht überall die Quelle dabei.
+Prüf, was Vivi vorschlägt, kurz nach: Das Modell kann sich irren, deshalb steht überall die Quelle dabei.
 
 **Unterbrochene Aufträge:** Fortschritt und bereits gespeicherte Ergebnisse von Karteikarten, Glossar und Lernzusammenfassungen
-bleiben nach dem Beenden erhalten. Beim nächsten Start zeigt Félix den Auftrag als **unterbrochen**. **Erneut versuchen** setzt
+bleiben nach dem Beenden erhalten. Beim nächsten Start zeigt Vivi den Auftrag als **unterbrochen**. **Erneut versuchen** setzt
 nach dem letzten vollständig gespeicherten Teil fort; der gerade laufende Teil wird neu erzeugt. Das passiert erst nach deinem Klick.
 Ist die Quelldatei inzwischen anders eingelesen oder in ein anderes Modul verschoben worden, starte dort einen neuen Auftrag.
 Aufträge aus älteren App-Versionen konnten ihren Status noch nicht speichern; bereits erzeugte Karten und Begriffe bleiben erhalten.
 
-**Hell oder dunkel:** Unter **Einstellungen → Darstellung**. Normalerweise richtet sich Félix nach deinem Mac.
+**Hell oder dunkel:** Unter **Einstellungen → Darstellung**. Normalerweise richtet sich Vivi nach deinem Mac.
 
-**Name ändern oder Rundgang wiederholen:** Unter **Einstellungen → Félix**. Dort prüft Félix auch noch einmal, ob Ollama
+**Name ändern oder Rundgang wiederholen:** Unter **Einstellungen → Vivi**. Dort prüft Vivi auch noch einmal, ob Ollama
 und alle Modelle da sind, und lädt fehlende nach.
 
 Unterstützt werden PDF (auch eingescannt), PowerPoint, Word, Excel, Text, Markdown, HTML und Bilder (Fotos von Tafelbildern).
@@ -169,17 +169,17 @@ Word oder PowerPoint öffnen und neu als .docx bzw. .pptx speichern.
 
 ## Datenschutz: anonyme Nutzungsstatistik
 
-Beim Einrichten fragt Félix, ob er anonym mitzählen darf. **Standard ist aus**, ohne dein Ja wird nichts gezählt und nichts gesendet.
-Mit deinem Ja schickt Félix einmal am Tag eine Statistik an PostHog (Server in der EU):
+Beim Einrichten fragt Vivi, ob sie anonym mitzählen darf. **Standard ist aus**, ohne dein Ja wird nichts gezählt und nichts gesendet.
+Mit deinem Ja schickt Vivi einmal am Tag eine Statistik an PostHog (Server in der EU):
 
-- welche Bereiche du wie oft nutzt, wie lange Félix offen ist
+- welche Bereiche du wie oft nutzt, wie lange Vivi offen ist
 - Wartezeiten (z. B. bis zum ersten Wort einer Antwort) und Fehler, nur als Zahl oder fester Code
-- 👍/👎 zu Antworten (nur die Kategorie, nicht die Antwort) und, wenn du magst, deine Antworten auf Félix' Rückfragen
+- 👍/👎 zu Antworten (nur die Kategorie, nicht die Antwort) und, wenn du magst, deine Antworten auf Vivi' Rückfragen
 - Laptop: System, Arbeitsspeicher, welche Modelle
 
-**Nie gesendet:** deine Unterlagen und Mitschriften, Datei- und Ordnernamen, deine Fragen und Félix' Antworten, dein Name.
-Das ist im Programm erzwungen: Félix speichert nur Zahlen und Werte aus festen Listen und wirft alles andere weg. Einzige
-Ausnahme ist der Text, den du selbst in Félix' Rückfrage schreibst; darauf weist das Fenster hin.
+**Nie gesendet:** deine Unterlagen und Mitschriften, Datei- und Ordnernamen, deine Fragen und Vivi' Antworten, dein Name.
+Das ist im Programm erzwungen: Vivi speichert nur Zahlen und Werte aus festen Listen und wirft alles andere weg. Einzige
+Ausnahme ist der Text, den du selbst in Vivi' Rückfrage schreibst; darauf weist das Fenster hin.
 
 Unter **Einstellungen → Datenschutz** schaltest du die Statistik an oder aus (aus löscht, was noch nicht gesendet ist) und
 siehst unter „Was wird gesendet?“ jedes gezählte Ereignis.
@@ -202,9 +202,9 @@ Dateien, die du in der App löschst, landen im Papierkorb und lassen sich dort w
 | Eine Datei zeigt „Fehler“ | Die Meldung darunter erklärt den Grund. Bei Bedarf mit der Maus über die Datei → **Erneut versuchen**. |
 | Antworten sind sehr langsam | Unter **Einstellungen** ein kleineres Chat-Modell wählen. Frag deinen Bruder, welches gut passt. |
 | Dateien im Finder geändert, App zeigt alten Stand | Im Bereich „Dateien“ auf **Neu einlesen** klicken. |
-| Gelber Hinweis „Die gespeicherte Modell-Adresse wurde blockiert“ | Eine alte Einstellung zeigt auf einen fremden Server. Félix verwendet diese Adresse nicht. Unter Einstellungen die Ollama-Adresse auf `http://127.0.0.1:11434` korrigieren; für LM Studio eine lokale Server-Adresse wie `http://127.0.0.1:1234/v1` verwenden. |
+| Gelber Hinweis „Die gespeicherte Modell-Adresse wurde blockiert“ | Eine alte Einstellung zeigt auf einen fremden Server. Vivi verwendet diese Adresse nicht. Unter Einstellungen die Ollama-Adresse auf `http://127.0.0.1:11434` korrigieren; für LM Studio eine lokale Server-Adresse wie `http://127.0.0.1:1234/v1` verwenden. |
 
-Wenn gar nichts geht: In `~/Library/Logs/Felix.log` steht, was beim Start passiert ist. Das hilft deinem Bruder bei der Fehlersuche.
+Wenn gar nichts geht: In `~/Library/Logs/Vivi.log` steht, was beim Start passiert ist. Das hilft deinem Bruder bei der Fehlersuche.
 
 **Wie schnell ist mein Laptop?** Doppelklick auf **Tempotest.command** (dauert 5–30 Minuten, lädt einmalig ein kleines
 Vergleichsmodell, ca. 2 GB). Am Ende steht eine Zeile, die mit `TEMPOTEST` beginnt. Die enthält nur Messwerte, keine Unterlagen, und
@@ -217,7 +217,7 @@ hilft bei der Wahl des passenden Modells.
 
 1. Doppelklick auf **Einrichten.bat** (installiert uv und die Programmbibliotheken). Warnt Windows („Der Computer wurde
    durch Windows geschützt“): **Weitere Informationen → Trotzdem ausführen**.
-2. Félix öffnet sich danach im Browser und richtet Ollama und die Modelle mit dir ein.
+2. Vivi öffnet sich danach im Browser und richtet Ollama und die Modelle mit dir ein.
 3. Später starten mit Doppelklick auf **start.bat**. Das schwarze Fenster offen lassen.
 
 Unter Windows bisher nicht getestet. Falls die Einrichtung hängt: im Ordner `backend` eine Eingabeaufforderung öffnen,

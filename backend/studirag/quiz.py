@@ -1,4 +1,4 @@
-"""„Frag mich ab“: Félix stellt eine Frage zu einem zufälligen Abschnitt und bewertet die Antwort.
+"""„Frag mich ab“: Vivi stellt eine Frage zu einem zufälligen Abschnitt und bewertet die Antwort.
 
 Ohne Zustand auf dem Server: Die App schickt Frage und erwartete Antwort zum Bewerten wieder mit.
 """
@@ -122,7 +122,7 @@ def question(body: QuestionIn, request: Request, s: Store = Depends(store)):
             if options:
                 found |= {"options": options, "correct": options.index(expected), "explanation": str(reply.get("kernaussage", "")).strip()}
             return found
-    raise UserError("Félix hat gerade keinen Abschnitt mit Lernstoff erwischt. Bitte noch einmal versuchen.")
+    raise UserError("Vivi hat gerade keinen Abschnitt mit Lernstoff erwischt. Bitte noch einmal versuchen.")
 
 
 def _options(right: str, wrong) -> list[str] | None:

@@ -25,10 +25,10 @@ def main() -> None:
     args = parser.parse_args()
 
     data_dir = Path(os.environ.get("STUDIRAG_DATA") or Path.home() / "StudiRAG")
-    # Token nur an eine Instanz, die per Challenge beweist, dass sie Félix ist (sonst bekäme ihn ein fremder Prozess auf dem Port)
+    # Token nur an eine Instanz, die per Challenge beweist, dass sie Vivi ist (sonst bekäme ihn ein fremder Prozess auf dem Port)
     token = running_token(API.removesuffix("/api"), data_dir, PORT)
     if not token:
-        raise SystemExit(f"Félix läuft nicht (oder ein anderes Programm belegt Port {PORT}). Bitte zuerst starten: uv run studirag")
+        raise SystemExit(f"Vivi läuft nicht (oder ein anderes Programm belegt Port {PORT}). Bitte zuerst starten: uv run studirag")
     HEADERS["X-Felix-Token"] = token
     if args.modell:
         httpx.put(f"{API}/settings", json={"chat_model": args.modell}, headers=HEADERS, trust_env=False).raise_for_status()

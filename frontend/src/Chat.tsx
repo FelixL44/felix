@@ -4,7 +4,7 @@ import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
 import { Icon } from './Icon'
-import { Felix } from './Onboarding'
+import { Vivi } from './Onboarding'
 
 type Props = {
   tree: Tree
@@ -16,7 +16,7 @@ type Props = {
   fastMode: boolean
   setFastMode: (on: boolean) => void
   web?: WebSearch
-  onBusy: (busy: boolean) => void // während Antworten und Notiz-Dialogen fragt Félix nicht nach Rückmeldung
+  onBusy: (busy: boolean) => void // während Antworten und Notiz-Dialogen fragt Vivi nicht nach Rückmeldung
   canRate: boolean // 👍/👎 nur mit Nutzungsstatistik, sonst käme die Bewertung nirgends an
   notebook?: Notebook
   model?: string // Anzeigename des Modells, das antwortet („Jura-Modell“)
@@ -107,7 +107,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
       const title = await ask({
         title: 'Wie soll die Notiz heißen?',
         input: `Chatnotiz ${new Date().toLocaleDateString('de-DE')}`,
-        message: 'Frage, Antwort und Quellen werden als KI-generierte Notiz gespeichert. Danach kannst du sie prüfen und bearbeiten. Erst mit „Fertig“ liest Félix sie ein.',
+        message: 'Frage, Antwort und Quellen werden als KI-generierte Notiz gespeichert. Danach kannst du sie prüfen und bearbeiten. Erst mit „Fertig“ liest Vivi sie ein.',
         confirm: 'Speichern und prüfen',
       })
       if (title === null) return
@@ -299,7 +299,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
         <div className="min-h-0 flex-1 space-y-6 overflow-auto px-5 py-6" aria-live="polite">
           {messages.length === 0 && (
             <div className="mx-auto mt-12 max-w-md text-center text-gray-600">
-              <Felix mood="happy" className="mx-auto mb-3 h-24" />
+              <Vivi mood="idle" className="mx-auto mb-3 h-32" />
               <p className="mb-2 text-lg">{name ? `Hallo ${name}! ` : ''}{web?.on ? 'Frag mich etwas, ich suche im Internet.' : 'Frag mich etwas zu deinen Unterlagen.'}</p>
               <p>Zum Beispiel: „Was ist Objektpermanenz?“ Jede Antwort nennt die Stellen, auf die sie sich stützt. Ein Klick darauf öffnet {web?.on ? 'die Seite im Browser' : 'die Datei an dieser Stelle'}.</p>
             </div>
@@ -333,10 +333,10 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
           )}
           {waiting !== null && (
             <div role="status" className="flex items-start gap-3 text-gray-500">
-              <Felix mood="idea" className="h-9 shrink-0" />
+              <Vivi mood="think" className="h-16 shrink-0" />
               <p>
                 <span className="animate-pulse">
-                  {messages.at(-1)?.sources ? 'Félix schreibt deine Antwort' : web?.on ? 'Félix sucht im Internet' : 'Félix sucht in deinen Unterlagen'} …
+                  {messages.at(-1)?.sources ? 'Vivi schreibt deine Antwort' : web?.on ? 'Vivi sucht im Internet' : 'Vivi sucht in deinen Unterlagen'} …
                 </span>{' '}
                 <span className="tabular-nums">{waiting} s</span>
                 {waiting >= 20 && (

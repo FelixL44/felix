@@ -28,7 +28,7 @@ SEARCHABLE = {
     ".pdf", ".docx", ".pptx", ".xlsx", ".doc", ".ppt", ".xls",
     ".html", ".htm", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", *MEDIA,
 }  # fmt: skip
-EDITABLE = {".md", ".markdown", ".txt"}  # in Félix bearbeitbar (Mitschreiben)
+EDITABLE = {".md", ".markdown", ".txt"}  # in Vivi bearbeitbar (Mitschreiben)
 
 
 def status_for(name: str) -> str:
@@ -318,7 +318,7 @@ class Store:
         findet der Abgleich beim nächsten Start das geänderte Datum und liest dann ein."""
         _, path = self.file(file_id)
         if path.suffix.lower() not in EDITABLE:
-            raise UserError("Nur Notizen (.md, .txt) lassen sich in Félix bearbeiten.")
+            raise UserError("Nur Notizen (.md, .txt) lassen sich in Vivi bearbeiten.")
         part = path.with_name(f".{path.name}.part")
         try:
             part.write_text(text, encoding="utf-8")
@@ -432,7 +432,7 @@ class Store:
             self.conn.executemany("UPDATE files SET folder_id = ?, name = ? WHERE id = ?", moved)
             for (folder, name), path in new.items():
                 self._insert_file(db_folders[folder], name, path.stat())
-            # Notiz mit Inhalt, aber nie „Fertig“ (z. B. KI-Notiz, Félix vorher beendet): jetzt einlesen. Mitschriften
+            # Notiz mit Inhalt, aber nie „Fertig“ (z. B. KI-Notiz, Vivi vorher beendet): jetzt einlesen. Mitschriften
             # nur mit Titel bleiben außen vor, sie ergäben „Kein Text gefunden“ als Fehler.
             for r in self.conn.execute("SELECT id FROM files WHERE status = 'done' AND sha256 IS NULL").fetchall():
                 _, path = self.file(r["id"])

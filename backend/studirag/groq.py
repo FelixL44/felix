@@ -1,7 +1,7 @@
 """Aufnahmen über Groq abschreiben: nur eigene Aufnahmen, nur auf ausdrücklichen Wunsch pro Datei.
 
 Läuft im Lese-Kindprozess anstelle der lokalen Spracherkennung (indexing.transcribe). Groq nimmt im Free-Tier
-höchstens 25 MB je Anfrage. Deshalb rechnet Félix die Aufnahme auf 16 kHz mono herunter (macht Groq intern ohnehin)
+höchstens 25 MB je Anfrage. Deshalb rechnet Vivi die Aufnahme auf 16 kHz mono herunter (macht Groq intern ohnehin)
 und schickt sie in Stücken von ~10 min als FLAC: ~1,2 MB/min bei Sprache, höchstens 1,9 MB/min (= unkomprimiert),
 also auch ein 10,5-min-Stück sicher unter 25 MB. Geschnitten wird an der leisesten Stelle nahe der Marke, damit kein
 Wort halbiert wird; die Zeiten jedes Stücks werden um seinen Anfang verschoben.

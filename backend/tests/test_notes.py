@@ -49,7 +49,7 @@ def test_only_text_files_can_be_edited(client):
 
 
 def test_ai_note_never_finished_is_read_in_at_the_next_start_but_empty_notes_are_not(client):
-    """KI-Notiz gespeichert, Félix beendet, ohne „Fertig“: sonst stünde sie für immer als eingelesen da, ohne Suchtreffer."""
+    """KI-Notiz gespeichert, Vivi beendet, ohne „Fertig“: sonst stünde sie für immer als eingelesen da, ohne Suchtreffer."""
     module = client.post("/api/folders", json={"name": "Statistik"}).json()["id"]
     ai = client.post("/api/notes", json={"folder_id": module, "title": "Chatnotiz", "text": "# Chatnotiz\n\nPower ist 1 − β.\n"}).json()
     client.post("/api/notes", json={"folder_id": module, "title": "Leer"})
@@ -70,7 +70,7 @@ def test_note_with_initial_text_is_saved_in_destination_and_indexed_only_after_r
     if in_subfolder:
         destination = client.post("/api/folders", json={"name": "Lernzettel", "parent_id": module}).json()["id"]
         directory = data_dir / "Module/Statistik/Lernzettel"
-    text = "# Power\n\n**KI-generiert von Félix. Bitte anhand der Quellen prüfen.**\n\n## Frage\n\nWas ist Power?\n\n## Antwort\n\nTeststärke [2].\n\n## Quellen\n\n- [2] Skript.pdf, S. 12 — Statistik / Paper\n"
+    text = "# Power\n\n**KI-generiert von Vivi. Bitte anhand der Quellen prüfen.**\n\n## Frage\n\nWas ist Power?\n\n## Antwort\n\nTeststärke [2].\n\n## Quellen\n\n- [2] Skript.pdf, S. 12 — Statistik / Paper\n"
     response = client.post("/api/notes", json={"folder_id": destination, "title": "Power", "text": text})
     assert response.status_code == 200, response.text
     note = response.json()
