@@ -18,3 +18,5 @@ backend/studirag/fach/
 Pixel Sprites Vivi.zip
 # Trainingsdaten Antwortstil (training/trainingsdaten_stil.py): Wikipedia/germanrag-Cache und Musterantworten
 training/.stil/
+# Export für Hugging Face (training/datensatz_export.py): train/test werden erzeugt, nicht eingecheckt
+training/datensatz/
