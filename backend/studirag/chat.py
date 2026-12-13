@@ -13,17 +13,20 @@ from pathlib import Path
 from threading import Thread
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import exa, fach, jobs, notebooks
 from .api import store
 from .db import connect
-from .providers import FOREIGN_SCRIPT, ProviderError, get_provider, warm_up
+from .providers import (
+    ANBIETER, CLOUD, CLOUD_PROVIDERS, FOREIGN_SCRIPT, ProviderError, cloud_anbieter, get_provider, is_cloud, short, warm_up,
+)
 from .search import label, search
+from .settings import label as model_label
 from .settings import load
-from .storage import NotFound, Store, UserError
+from .storage import Conflict, NotFound, Store, UserError
 from .telemetry import error_code
 
 router = APIRouter(prefix="/api")
@@ -103,6 +106,7 @@ class ChatPatch(BaseModel):
 
 class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 def _with_files(s: Store, rows) -> list[dict]:
@@ -178,7 +182,7 @@ def create_chat(body: ChatIn, s: Store = Depends(store)):
 
 @router.get("/chats/{chat_id}")
 def get_chat(chat_id: int, s: Store = Depends(store)):
-    rows = s.conn.execute("SELECT id, role, content, sources, created_at FROM messages WHERE chat_id = ? ORDER BY id", (chat_id,))
+    rows = s.conn.execute("SELECT id, role, content, sources, model, created_at FROM messages WHERE chat_id = ? ORDER BY id", (chat_id,))
     messages = [{**dict(r), "sources": json.loads(r["sources"]) if r["sources"] else None} for r in rows]
     return {**_chat(s, chat_id), "messages": messages}
 
@@ -198,7 +202,11 @@ def update_chat(chat_id: int, body: ChatPatch, s: Store = Depends(store)):
             s.conn.execute("UPDATE chats SET module_id = ?, folder_id = ? WHERE id = ?", (*_scope(s, body.folder_id), chat_id))
         if "file_ids" in body.model_fields_set:
             _set_files(s, chat_id, body.file_ids)
-    return _chat(s, chat_id)
+        updated = _chat(s, chat_id)
+        if updated["model"] and (anbieter := cloud_anbieter(updated["model"])) and _chat_coverage(s, updated, anbieter) is None:
+            s.conn.execute("UPDATE chats SET model = NULL WHERE id = ?", (chat_id,))
+            updated = _chat(s, chat_id)
+    return updated
 
 
 @router.delete("/chats/{chat_id}")
@@ -209,15 +217,160 @@ def delete_chat(chat_id: int, s: Store = Depends(store)):
     return {"ok": True}
 
 
+def _coverage(
+    s: Store, anbieter: str, *, folder_id: int | None = None, notebook_id: int | None = None, file_ids: list[int] | None = None,
+) -> dict | None:
+    """Abdeckung eines Cloud-Anbieters im Bereich; None = keine einzige Datei freigegeben (Modell dort nicht erlaubt)."""
+    shared_all = set(s.shared_file_ids(anbieter))
+    if notebook_id is not None:
+        book = notebooks.notebook(s, notebook_id)
+        in_module = set(s.file_ids_under(book["module_id"]))
+        scope_files = {
+            r[0] for r in s.conn.execute(
+                "SELECT file_id FROM notebook_files WHERE notebook_id = ? AND included = 1", (notebook_id,),
+            ) if r[0] in in_module
+        }
+    elif file_ids is not None:
+        allowed = set(s.file_ids_under(folder_id)) if folder_id is not None else {
+            r[0] for r in s.conn.execute("SELECT id FROM files")
+        }
+        scope_files = set(file_ids) & allowed
+    elif folder_id is not None:
+        scope_files = set(s.file_ids_under(folder_id))
+    else:
+        scope_files = {r[0] for r in s.conn.execute("SELECT id FROM files")}
+
+    shared_files = scope_files & shared_all
+    if not shared_files:
+        return None
+
+    if notebook_id is not None or file_ids is not None:
+        shared, total, unit = len(shared_files), len(scope_files), "Dateien"
+        partial = shared < total
+    elif folder_id is None:
+        inbox = s.inbox_id()
+        modules = [
+            r for r in s.conn.execute("SELECT id, freigabe FROM folders WHERE parent_id IS NULL ORDER BY id")
+            if r["id"] != inbox
+        ]
+        shared_modules = sum(
+            1 for m in modules
+            if (files := set(s.file_ids_under(m["id"]))) and (files & shared_all)
+            or (not files and anbieter in json.loads(m["freigabe"] or "[]"))
+        )
+        if 0 < shared_modules < len(modules):
+            shared, total, unit, partial = shared_modules, len(modules), "Modulen", True
+        elif len(shared_files) < len(scope_files):
+            shared, total, unit, partial = len(shared_files), len(scope_files), "Dateien", True
+        else:
+            shared, total, unit, partial = len(modules), len(modules), "Modulen", False
+    else:
+        children = [
+            ids for r in s.conn.execute("SELECT id FROM folders WHERE parent_id = ? ORDER BY id", (folder_id,))
+            if (ids := set(s.file_ids_under(r["id"])))
+        ]
+        has_direct = bool(s.conn.execute("SELECT 1 FROM files WHERE folder_id = ? LIMIT 1", (folder_id,)).fetchone())
+        shared_children = sum(1 for ids in children if ids & shared_all)
+        if len(shared_files) == len(scope_files):
+            partial = False
+            shared, total, unit = (len(children), len(children), "Ordnern") if children and not has_direct else (
+                len(scope_files), len(scope_files), "Dateien"
+            )
+        elif not has_direct and 0 < shared_children < len(children):
+            shared, total, unit, partial = shared_children, len(children), "Ordnern", True
+        else:
+            shared, total, unit, partial = len(shared_files), len(scope_files), "Dateien", True
+
+    short_name = ANBIETER[anbieter].split(" (")[0]
+    hint = f"{short_name} durchsucht {shared} von {total} {unit}" if partial else None
+    return {"shared": shared, "total": total, "unit": unit, "partial": partial, "hint": hint}
+
+
+def _chat_coverage(s: Store, chat: dict, anbieter: str) -> dict | None:
+    if chat["notebook_id"] is not None:
+        return _coverage(s, anbieter, notebook_id=chat["notebook_id"])
+    return _coverage(s, anbieter, folder_id=chat["folder_id"] or chat["module_id"], file_ids=chat["file_ids"])
+
+
+def _validate_model(s: Store, chat: dict, model: str) -> str | None:
+    """Prüft, ob model in diesem Chat erlaubt ist (Vertrauensgrenze); gibt den Cloud-Anbieter oder None (lokal) zurück."""
+    if is_cloud(model, {}):
+        raise Conflict(CLOUD)
+    if anbieter := cloud_anbieter(model):
+        if anbieter not in CLOUD_PROVIDERS:
+            raise Conflict(f"{ANBIETER.get(anbieter, anbieter)} ist auf diesem Rechner nicht verfügbar.")
+        if _chat_coverage(s, chat, anbieter) is None:
+            raise Conflict(
+                f"Für {ANBIETER[anbieter]} sind in diesem Bereich keine Dateien freigegeben. "
+                "Bitte unter Einstellungen → Freigaben freigeben oder ein lokales Modell wählen."
+            )
+        return anbieter
+    if model.split("/", 1)[0] in ("claude", *ANBIETER):
+        raise Conflict(f"Das Cloud-Modell „{model}“ ist nicht verfügbar.")
+    return None
+
+
+@router.get("/chat/models")
+def chat_models(
+    folder_id: int | None = None,
+    notebook_id: int | None = None,
+    file_ids: Annotated[list[FileId] | None, Query()] = None,
+    files_only: bool = False,
+    chat_id: int | None = None,
+    s: Store = Depends(store),
+):
+    """Wählbare Modelle für den aktuellen Chat-Bereich samt Anbieter und Abdeckung."""
+    if chat_id is not None:
+        chat = _chat(s, chat_id)
+        module_id = chat["module_id"]
+        coverage_of = lambda anbieter: _chat_coverage(s, chat, anbieter)  # noqa: E731
+    elif notebook_id is not None:
+        book = notebooks.notebook(s, notebook_id)
+        module_id = book["module_id"]
+        coverage_of = lambda anbieter: _coverage(s, anbieter, notebook_id=notebook_id)  # noqa: E731
+    else:
+        module_id = s.module_of(folder_id) if folder_id is not None else None
+        selected = (file_ids or []) if files_only or file_ids is not None else None
+        coverage_of = lambda anbieter: _coverage(s, anbieter, folder_id=folder_id, file_ids=selected)  # noqa: E731
+
+    settings = load(s.conn)
+    default = short(_chat_model(s, settings, module_id))
+    try:
+        local = [short(m) for m in getattr(get_provider(settings), "list_models", lambda: [])()]
+    except ProviderError:
+        local = []
+    if default and not cloud_anbieter(default) and not is_cloud(default, {}) and default not in local:
+        local = [default, *local]
+
+    out = [
+        {"model": m, "label": model_label(m), "anbieter": None, "anbieter_label": None, "default": m == default, "coverage": None}
+        for m in local
+    ]
+    for anbieter, anbieter_label in ANBIETER.items():
+        if anbieter not in CLOUD_PROVIDERS or (coverage := coverage_of(anbieter)) is None:
+            continue
+        for m in CLOUD_PROVIDERS[anbieter](settings).list_models():
+            out.append({
+                "model": m, "label": model_label(m), "anbieter": anbieter, "anbieter_label": anbieter_label,
+                "default": m == default, "coverage": coverage,
+            })
+    return out
+
+
 @router.post("/chats/{chat_id}/messages")
 def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(store)):
     """Antwort als NDJSON-Stream: {type: sources}, {type: token}…, dann {type: done} oder {type: error}."""
     chat = _chat(s, chat_id)
     book = notebooks.notebook(s, chat["notebook_id"], writable=True) if chat["notebook_id"] is not None else None
     settings = load(s.conn)
-    model = _chat_model(s, settings, chat["module_id"])
+    chosen = short(body.model) if body.model is not None else chat["model"]
+    model = chosen or _chat_model(s, settings, chat["module_id"])
     if not model:
         raise UserError("Bitte zuerst in den Einstellungen ein Chat-Modell auswählen.")
+    anbieter = _validate_model(s, chat, model)
+    if body.model is not None and chat["model"] != model:
+        with s.conn:
+            s.conn.execute("UPDATE chats SET model = ? WHERE id = ?", (model, chat_id))
 
     history = [
         dict(r)
@@ -229,15 +382,16 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     # shortcut: Rückfragen („Und bei Milgram?“) werden zusammen mit der vorigen Frage gesucht; ein eigener
     # Umformulierungs-Aufruf ans Modell wäre genauer, kostet auf dem Intel-Mac aber viele Sekunden
     query = f"{previous}\n{body.content}" if previous else body.content
-    count = FAST_SOURCES if settings["fast_mode"] else SOURCES
+    fast = settings["fast_mode"] and anbieter is None
+    count = FAST_SOURCES if fast else SOURCES
     module = s.folder(chat["module_id"]) if chat["module_id"] else None
     web = settings["web_search"]
-    if web:  # Internetsuche (Schalter im Chat): nur die Frage geht an Exa, das lokale Modell schreibt die Antwort
+    if web:  # Internetsuche (Schalter im Chat): nur die Frage geht an Exa, keine lokalen Unterlagen
         sources = [{"n": n, **h} for n, h in enumerate(exa.search(settings["exa_api_key"], query, count), 1)]
     else:
         hits = search(
             s, request.app.state.index, request.app.state.embed, query, chat["folder_id"] or chat["module_id"], count,
-            file_ids=chat["file_ids"], fach=module and module["fach"], embed_model=settings["embed_model"],
+            file_ids=chat["file_ids"], fach=module and module["fach"], embed_model=settings["embed_model"], anbieter=anbieter,
         )
         sources = [
             {
@@ -248,14 +402,19 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
             }
             for n, h in enumerate(hits, 1)
         ]
+    answer_model = None
     if sources:
         fach_name = fach.FAECHER.get(module["fach"] or "", {}).get("name") if module else None
-        messages = build_messages(body.content, sources, history, fast=settings["fast_mode"], notebook=book, fach_name=fach_name, web=web)
-        start = partial(get_provider(settings).chat_stream, model, messages)
+        messages = build_messages(body.content, sources, history, fast=fast, notebook=book, fach_name=fach_name, web=web)
+        provider = CLOUD_PROVIDERS[anbieter](settings) if anbieter else get_provider(settings)
+        start = partial(provider.chat_stream, model, messages)
+        answer_model = model
     elif web:
         start = partial(iter, [f"{WEB_NOTHING_FOUND} Versuch es mit anderen Stichworten."])
     else:
         reason = (
+            "In diesem Bereich sind noch keine freigegebenen Dateien durchsuchbar. Bitte einlesen lassen oder ein lokales Modell wählen."
+            if anbieter is not None else
             "In diesem Notebook sind noch keine eingeschlossenen Quellen durchsuchbar. Bitte Quellen hinzufügen oder einlesen lassen."
             if book is not None else
             "Die ausgewählten Dateien sind in diesem Bereich nicht mehr durchsuchbar. Bitte starte einen neuen Chat mit einer anderen Auswahl."
@@ -263,8 +422,11 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
         )
         start = partial(iter, [f"{NOTHING_FOUND} {reason}"])
     question = (chat_id, body.content, chat["title"] == NEW_TITLE)
-    track = partial(request.app.state.track, schnellmodus=settings["fast_mode"], internet=web)
-    return StreamingResponse(_stream(request.app.state.db_path, question, sources, start, track), media_type="application/x-ndjson")
+    track = partial(request.app.state.track, modell=model, anbieter=anbieter or "lokal", schnellmodus=fast, internet=web)
+    return StreamingResponse(
+        _stream(request.app.state.db_path, question, sources, start, track, model=answer_model),
+        media_type="application/x-ndjson",
+    )
 
 
 def _chat_model(s: Store, settings: dict, module_id: int | None) -> str:
@@ -278,16 +440,21 @@ def _chat_model(s: Store, settings: dict, module_id: int | None) -> str:
 class WarmupIn(BaseModel):
     folder_id: int | None = None  # Modul oder Ordner darin: das Modul kann ein eigenes Chat-Modell haben
     learn: bool = False  # Lernmodell (Karten, Glossar, Abfrage) statt Chat-Modell
+    model: str | None = None  # konkret gewähltes Modell im Chat; Cloud-Modelle werden nicht vorgeladen
 
 
 @router.post("/warmup")
 def warmup(body: WarmupIn, s: Store = Depends(store)):
-    """Lädt die Modelle schon beim Öffnen von Chat oder Lernen; antwortet sofort, geladen wird im Hintergrund."""
+    """Lädt lokale Modelle schon beim Öffnen von Chat oder Lernen; antwortet sofort, geladen wird im Hintergrund."""
     settings = load(s.conn)
     if body.learn:
         model = jobs.learning_model(settings)
+    elif body.model is not None:
+        model = body.model
     else:
         model = _chat_model(s, settings, s.module_of(body.folder_id) if body.folder_id is not None else None)
+    if cloud_anbieter(model) or is_cloud(model or "", {}):
+        return {"ok": True}
     Thread(target=warm_up, args=(settings, model), daemon=True).start()
     return {"ok": True}
 
@@ -311,6 +478,8 @@ def _stream(
     sources: list[dict],
     start: Callable[[], Iterator[str]],
     track: Callable[..., object] = lambda *a, **k: None,
+    *,
+    model: str | None = None,
 ) -> Iterator[str]:
     """Erst die gefundenen Stellen (sofort), dann die Antwort.
 
@@ -332,12 +501,12 @@ def _stream(
         saved = True
         return _execute(
             db_path,
-            "INSERT INTO messages (chat_id, role, content, sources) VALUES (?, 'assistant', ?, ?)",
-            (chat_id, text, json.dumps(sources, ensure_ascii=False)),
+            "INSERT INTO messages (chat_id, role, content, sources, model) VALUES (?, 'assistant', ?, ?, ?)",
+            (chat_id, text, json.dumps(sources, ensure_ascii=False), model),
         )
 
     try:
-        yield _line(type="sources", sources=sources)
+        yield _line(type="sources", sources=sources, model=model)
         for attempt in (1, 2):
             tokens = start()  # Verbindungs- und Modellfehler fallen hier auf, noch vor dem ersten Wort
             for text in _stop_after_nothing_found(tokens) if sources else tokens:
@@ -359,7 +528,7 @@ def _stream(
             outcome["neustart"] = True
             yield _line(type="restart")
         outcome["abgebrochen"] = False
-        yield _line(type="done", message_id=save())
+        yield _line(type="done", message_id=save(), model=model)
     except ProviderError as e:
         outcome.update(fehler=True, abgebrochen=False)
         track("error", code=error_code(e), ort="chat")

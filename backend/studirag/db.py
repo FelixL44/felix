@@ -162,6 +162,10 @@ MIGRATIONS = [
     -- NULL = erbt vom Elternordner (Modul: nur lokal), [] = ausdrücklich nur lokal. Nächste Einstellung gewinnt.
     ALTER TABLE folders ADD COLUMN freigabe TEXT;
     """,
+    """
+    ALTER TABLE chats ADD COLUMN model TEXT;  -- letzte Modellwahl im Chat; NULL = Standard des Bereichs
+    ALTER TABLE messages ADD COLUMN model TEXT;  -- Modell, das die Antwort geschrieben hat
+    """,
 ]
 
 

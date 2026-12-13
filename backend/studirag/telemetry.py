@@ -25,6 +25,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from .db import connect
+from .providers import ANBIETER
 from .storage import SEARCHABLE
 
 log = logging.getLogger("studirag.telemetry")
@@ -85,7 +86,8 @@ def list_of(item: Callable) -> Callable:
     return clean
 
 
-MODELS = ("qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen3:4b", "llama3.1:8b", "llama3.2:3b", "bge-m3", "felix-jura:7b")
+MODELS = ("qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen3:4b", "llama3.1:8b", "llama3.2:3b", "bge-m3", "felix-jura:7b",
+          "claude/opus", "claude/sonnet", "claude/haiku")
 _model_choice = choice(*MODELS, other="andere")
 
 
@@ -100,6 +102,7 @@ ERROR = choice(
     "einlesen_datei_fehlt", "einlesen_lesefehler", "einlesen_absturz", "einlesen_unerwartet",
     "ollama_aus", "lesemodelle_fehlen",
     "modell_nicht_erreichbar", "modell_fehlt", "modell_fehler", "unerwartet",
+    "claude_nicht_angemeldet", "claude_kontingent",
     "aktion_fehlgeschlagen", "oberflaeche_absturz",
 )  # fmt: skip
 # Vivi fragt nach: abwechselnd, nach zwei Wochen einmal die Frage „Wie enttäuscht wärst du …“ (sehr/etwas/gar nicht)
@@ -121,6 +124,7 @@ EVENTS: dict[str, dict[str, Callable]] = {
     "indexing_done": {"dateien": _int, "seiten": _int, "dauer_s": _float, "fehler": _int},
     "chat_answer": {
         "erstes_wort_ms": _int, "gesamt_ms": _int, "quellen": _int, "belege": _int, "schnellmodus": _bool, "internet": _bool,
+        "modell": _model, "anbieter": choice("lokal", *ANBIETER, other="andere"),
         "nichts_gefunden": _bool, "neustart": _bool, "abgebrochen": _bool, "fehler": _bool,
     },
     "source_clicked": {"herkunft": choice("chat", "suche", "karte", "glossar", "abfrage", "internet"), "position": _int},
@@ -339,6 +343,10 @@ def _ram_gb() -> int | None:
 def error_code(exc: Exception) -> str:
     """Fester Code statt Meldung (Meldungen können Pfade und Modellnamen enthalten)."""
     text = str(exc)
+    if "Claude ist nicht angemeldet" in text:  # providers.CLI_LOGIN / CLI_LIMIT
+        return "claude_nicht_angemeldet"
+    if "Claude-Kontingent" in text:
+        return "claude_kontingent"
     if "nicht erreichbar" in text:
         return "modell_nicht_erreichbar"
     if "nicht installiert" in text or "nicht gefunden" in text:

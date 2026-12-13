@@ -56,8 +56,17 @@ export type Source = { n: number; file_id: number; file: string; module: string;
   url?: string } // Internetsuche: nur n, label, text, url
 /** Schalter „Internetsuche“ im Chat; fehlt, solange kein Exa-Schlüssel gespeichert ist. */
 export type WebSearch = { on: boolean; set: (on: boolean) => void }
-export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; error?: string }
-export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; title: string; created_at: string }
+export type ChatCoverage = { shared: number; total: number; unit: string; partial: boolean; hint: string | null }
+export type ChatModel = {
+  model: string
+  label: string
+  anbieter: string | null
+  anbieter_label: string | null
+  default: boolean
+  coverage: ChatCoverage | null
+}
+export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; model?: string | null; error?: string }
+export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; model: string | null; title: string; created_at: string }
 export type Notebook = {
   id: number; module_id: number; name: string; description: string; archived: boolean; created_at: string
   source_count?: number; note_count?: number
@@ -107,10 +116,10 @@ export type Job = {
   note_name: string | null
 }
 export type ChatEvent =
-  | { type: 'sources'; sources: Source[] }
+  | { type: 'sources'; sources: Source[]; model?: string | null }
   | { type: 'token'; text: string }
   | { type: 'restart' } // Antwort war unbrauchbar (fremde Schrift), Vivi fängt neu an
-  | { type: 'done'; message_id: number | null }
+  | { type: 'done'; message_id: number | null; model?: string | null }
   | { type: 'error'; detail: string }
 
 // Der Header beweist dem Backend, dass die Anfrage von der App kommt (CSRF-Schutz)
@@ -169,12 +178,12 @@ export function chatNoteText(title: string, question: string, message: Message):
 }
 
 /** Antwort im Chat als Strom von Ereignissen (eine JSON-Zeile je Ereignis). */
-export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void) {
+export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void, model?: string) {
   await sessionReady
   const res = await fetch(`${apiRoot}/chats/${chatId}/messages`, {
     method: 'POST',
     headers: { ...HEADERS, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify(model ? { content, model } : { content }),
   })
   if (!res.ok || !res.body) throw await errorOf(res)
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()

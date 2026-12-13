@@ -2,7 +2,7 @@
 
 Die App heißt für Nutzerinnen **Vivi.** („Vivi“ in #7845CC, „.“ in #00F5D4; im Fließtext „Vivi“ ohne Punkt). Intern bleiben Paket `studirag`, Datenordner `~/StudiRAG`, `STUDIRAG_*`-Variablen und Header `X-Studirag`, damit vorhandene Daten weiter funktionieren. Bis 12.12.2026 hieß die App **Félix.** (Gesicht: Memojis des Auftraggebers); aus der Zeit bleiben intern `X-Felix-Token`/`X-Felix-Launch`, Cookie `felix`, `#felix=`, `sessionStorage` `felix-api`, Fachmodelle `felix-<fach>:<größe>` und der Namensraum der Statistik-UUIDs (`felix/…`; geändert gäbe es Doppel in PostHog).
 
-Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“), und eigene Aufnahmen an Groq, nur pro Datei auf ihren Klick (siehe „Aufnahmen über Groq“; Vorlesungen nie), und mit eingeschalteter „Internetsuche“ ihre Chat-Fragen an Exa (siehe „Internetsuche über Exa“).
+Lokaler Studienassistent für eine Psychologie-Studentin (keine Entwicklerin). Ablage für Uni-Unterlagen plus Chat über die eigenen Dokumente. **Kein lokaler Dokumentinhalt darf den Rechner verlassen** (Uni-Vorgabe): Verarbeitung und Sprachmodell laufen lokal. Zusätzlich erlaubt: ausdrücklich gestarteter Abruf öffentlicher YouTube-Untertitel (nur Video-ID/YouTube-Protokolldaten, nie lokale Inhalte) sowie anonyme Nutzungsstatistik an PostHog EU, nur mit Zustimmung (siehe „Statistik-Versand“), eigene Aufnahmen an Groq, nur pro Datei auf ihren Klick (siehe „Aufnahmen über Groq“; Vorlesungen nie), mit eingeschalteter „Internetsuche“ ihre Chat-Fragen an Exa (siehe „Internetsuche über Exa“), und im Chat gewählte Cloud-Modelle über die lokale Anbieter-CLI, die **nur** Ausschnitte aus für diesen Anbieter freigegebenen Ordnern sehen (siehe „Ordnerfreigabe pro Anbieter“).
 
 - Entwickelt wird **nur mit Testdaten** unter `testdata/` (selbst erzeugt oder Open Access mit CC-BY). Nie nach echten Unterlagen fragen.
 - Zielrechner: MacBook Pro 2019, Intel i9, 16 GB, Safari. Entwicklungsrechner: Apple Silicon (M5).
@@ -296,13 +296,30 @@ Wunsch des Auftraggebers: Vivi auch für Internetrecherche, als Alternative zu g
 
 ### Ordnerfreigabe pro Anbieter (feat/freigabe-anbieter, FEL-166, 13.12.2026)
 
-Teil von FEL-165 (Cloud-Modelle per CLI). Noch geht nichts hinaus: Die Cloud-Provider (FEL-170) und die Modellwahl im Chat (FEL-171) fehlen, bis dahin ruft niemand `search` mit `anbieter` auf.
+Teil von FEL-165 (Cloud-Modelle per CLI): Standard bleibt „nur lokal“, Freigaben gelten pro Ordner und Anbieter.
 
 - **Pro Anbieter, nicht pro Modell** (`providers.ANBIETER`, Serverstandort im Namen): die Ausschnitte gehen an die Firma; so kann sie z. B. Mistral (EU) freigeben und Anthropic (USA) nicht.
 - `folders.freigabe` = JSON-Liste. `NULL` = wie der Elternordner (Modul: nur lokal), `[]` = ausdrücklich nur lokal. **Die nächste ausdrückliche Einstellung nach oben gewinnt** (`Store.shared_file_ids`, rekursive Abfrage + `json_each`): ein freigegebenes Modul mit gesperrtem Ordner „Klausuren“ geht. Verschobene Dateien bekommen die Freigabe des neuen Ordners. Der Eingang bleibt immer lokal (nicht einstellbar).
 - **Durchgesetzt an einer Stelle**: `search.search(..., anbieter=…)` schneidet Bereich bzw. ausgewählte Dateien (Notebook) mit den Freigaben; **ohne Bereich heißt das „alle freigegebenen“, nicht „alles“**. `None` = lokal, unverändert. Leere Menge → keine Quellen.
 - Einstellungen → „Freigaben für Cloud-Modelle“: Baum der Module und Ordner, Kästchen zeigen, was wirklich gilt; „wie darüber“ setzt einen Unterordner zurück. Jedes Freigeben fragt nach (Ausschnitte mit Dateinamen, schon Gesendetes lässt sich nicht zurückholen).
 - Tests: `test_freigabe.py` (Standard nichts, Modul inkl. Unterordner, Unterordner gewinnt, Zurücksetzen, verschobene Datei, Notebook-Auswahl, unbekannter Anbieter → 400).
+
+### Claude per CLI (FEL-170, 13.12.2026)
+
+- `providers.ClaudeCLI` ruft die installierte Claude-Code-CLI mit ihrer eigenen Anmeldung (Abo) auf; Modelle `claude/opus|sonnet|haiku` (`CLOUD_MODELS`: Vivi-Name → Anbieter + CLI-Modell, Präfix gegen Verwechslung mit Ollama-Namen). Nur Chat: `complete_json` lehnt ab, Lernfunktionen bleiben lokal.
+- **Aufruf**: `claude -p --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --no-session-persistence --setting-sources "" --system-prompt-file <0600-Datei> --model …`, Frage + Quellen per stdin, Arbeitsordner leer (`<tmp>/vivi-cli`, 700). Geprüft 13.12.2026 mit Claude Code 2.1.322: `tools`/`mcp_servers` leer, CLAUDE.md eines Elternordners nicht gelesen (Merkwort-Test), kein Eintrag unter `~/.claude/projects/`. **Nicht `--bare`**: liest dann nur `ANTHROPIC_API_KEY`, nicht das Abo-Login.
+- Text = `stream_event` → `content_block_delta` mit `text_delta` (Gedanken werden verworfen); Ende = `result`. Fehler nur als feste Meldungen (`CLI_LOGIN` bei 401/403/„login“, `CLI_LIMIT` bei `rate_limit_event` „rejected“/429, sonst „Claude meldet einen Fehler (HTTP n)“), nie Text der CLI; stderr wird verworfen. Abbruch (`close()` aus `chat._close`) beendet den Prozess; Wachhund nach 600 s wie bei Ollama. Statistik: Fehlercodes `claude_nicht_angemeldet`, `claude_kontingent`; Modellnamen in `telemetry.MODELS`.
+- Erkennung: `shutil.which("claude")` + `claude auth status --json` → `loggedIn`; sonst liefert `list_models()` nichts.
+- Tests: `test_claude_cli.py` mit Fake-`claude` im PATH (Schalter, nichts in argv, Datei 0600 und gelöscht, Abbruch beendet Prozess, Fehler fest). Echter Probelauf mit Haiku: 1,7 s, Beleg [1] erhalten.
+- Windows ungetestet (`claude.cmd` und leere Argumente bei `subprocess` prüfen, bevor es dort jemand nutzt).
+
+### Modellwahl im Chat (FEL-171, 13.12.2026)
+
+- **Auswahl unter dem Eingabefeld**: `GET /api/chat/models` liefert für den aktuellen Bereich (Modulübergreifend, Modul, Ordner, ausgewählte Dateien, Notebook) die lokalen Modelle immer, Cloud-Modelle (`CLOUD_PROVIDERS`) nur, wenn mindestens eine Datei im Bereich für den Anbieter freigegeben und die CLI angemeldet ist.
+- **Teilbereichs-Hinweis**: Ist nur ein Teil des Bereichs freigegeben, durchsucht das Cloud-Modell nur diesen Teil und zeigt neben der Auswahl z. B. „Claude durchsucht 2 von 3 Ordnern“ bzw. modulübergreifend „Claude durchsucht 3 von 7 Modulen“ (Notebooks/Dateiauswahl: „… von … Dateien“).
+- **Vertrauensgrenze im Backend**: `MessageIn.model` (und ein gespeichertes `chats.model` nach entzogener Freigabe) wird in `chat._validate_model` gegen den Bereich geprüft → sonst HTTP 409 (`Conflict`). Keine durchsuchbaren freigegebenen Quellen im Bereich → feste Antwort ohne Modellaufruf.
+- **Persistenz & Anzeige**: Migration 13 ergänzt `chats.model` (letzte Wahl im Chat; wird beim Eingrenzen auf einen nicht freigegebenen Bereich zurückgesetzt) und `messages.model` (welches Modell die Antwort geschrieben hat, als Schlagwort über der Antwort statt starr im Chat-Kopf).
+- **Modi, Vorladen, Statistik**: Schnellmodus gilt und erscheint nur bei lokalen Modellen; Internetsuche (Exa) bleibt auch mit Cloud-Modellen möglich. `/api/warmup` und `providers.warm_up` überspringen Cloud-Modelle. `chat_answer` zählt `modell` (nur aus `telemetry.MODELS`, sonst „andere“) und `anbieter` (`lokal`/`anthropic`/`mistral`/`andere`). Tests: `test_chat_models.py`.
 
 ### Fachmodelle (feat/fachmodelle, 20.11.2026)
 

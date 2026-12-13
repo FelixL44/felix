@@ -22,6 +22,7 @@ RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, 
 MODEL_LABELS = {
     RECOMMENDED_CHAT_MODEL: "Standard-Modell",
     "felix-jura:7b": "Jura-Modell",
+    "claude/opus": "Claude Opus", "claude/sonnet": "Claude Sonnet", "claude/haiku": "Claude Haiku",
 }
 
 

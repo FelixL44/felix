@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, byName, filesFromDrop, modelLabel, quoteOf, roughly, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, quoteOf, roughly, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
 import { Cards } from './Cards'
 import { Chat } from './Chat'
 import { useDialog } from './Dialog'
@@ -125,11 +125,6 @@ export default function App() {
 
   const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox).sort(byName)
   const fachOf = (id: number | null) => { const f = modules.find((m) => m.id === id)?.fach; return f ? settings?.faecher[f] ?? undefined : undefined }
-  // wie chat._chat_model: eigenes Modell des Moduls, sonst installiertes Fachmodell, sonst Standard
-  const modelOf = (id: number | null) => {
-    const m = modules.find((x) => x.id === id)
-    return settings ? modelLabel(settings, m?.chat_model ?? (m?.fach && settings.fach_modelle[m.fach]) ?? settings.chat_model) : undefined
-  }
   const inboxCount = tree.files.filter((f) => f.folder_id === tree.inbox).length
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
 
@@ -397,7 +392,7 @@ export default function App() {
         <div className="min-h-0 flex-1">
           {view === 'notebooks' && (fileModule ? <Notebooks key={fileModule.id} tree={tree} module={fileModule} name={name}
             reloadTree={load} openFile={(file) => setViewing({ file })} openSource={(s) => openSource(s, 'chat', s.n)} openNote={openNote}
-            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} web={web} onBusy={setAnswering} canRate={settings?.telemetry === true} model={modelOf(fileModule.id)} />
+            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} web={web} onBusy={setAnswering} canRate={settings?.telemetry === true} modelLabels={settings?.model_labels} />
             : <p className="mt-24 text-center text-gray-600">Lege zuerst links ein Modul an. Darin kannst du Notebooks für deine Themen erstellen.</p>)}
           {view === 'files' &&
             (fileModule ? (
@@ -437,7 +432,7 @@ export default function App() {
               onNoteCreated={openNote}
               onBusy={setAnswering}
               canRate={settings?.telemetry === true}
-              model={modelOf(moduleId)}
+              modelLabels={settings?.model_labels}
               fach={fachOf(moduleId)}
             />
           )}
