@@ -5,6 +5,7 @@ die Dateisystem-Operation zuletzt. Schlägt sie fehl, wird die DB zurückgerollt
 """
 
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import BinaryIO
 
 from send2trash import send2trash
+
+from .providers import ANBIETER
 
 trash = send2trash  # in Tests ersetzt, damit der echte Papierkorb sauber bleibt
 
@@ -102,7 +105,10 @@ class Store:
     def tree(self) -> dict:
         return {
             "inbox": self.inbox_id(),
-            "folders": [dict(r) for r in self.conn.execute("SELECT id, parent_id, name, chat_model, fach FROM folders")],
+            "folders": [
+                {**r, "freigabe": json.loads(r["freigabe"]) if r["freigabe"] is not None else None}
+                for r in map(dict, self.conn.execute("SELECT id, parent_id, name, chat_model, fach, freigabe FROM folders"))
+            ],
             "files": [
                 dict(r) for r in self.conn.execute("SELECT id, folder_id, name, size, status, error, transcribe_with FROM files")
             ],
@@ -173,6 +179,29 @@ class Store:
             raise UserError("Ein Fach gibt es nur für ganze Module.")
         with self.conn:
             self.conn.execute("UPDATE folders SET fach = ? WHERE id = ?", (fach or None, folder_id))
+
+    def set_freigabe(self, folder_id: int, anbieter: list[str] | None) -> None:
+        """Anbieter, die Ausschnitte aus diesem Ordner bekommen dürfen; None = wie der Elternordner, [] = nur lokal."""
+        self.folder(folder_id)
+        if folder_id == self.inbox_id():
+            raise UserError("Der Eingang bleibt auf diesem Rechner. Sortiere die Dateien erst in ein Modul ein.")
+        if anbieter is not None and not set(anbieter) <= ANBIETER.keys():
+            raise UserError("Unbekannter Anbieter.")
+        value = None if anbieter is None else json.dumps(sorted(set(anbieter)))
+        with self.conn:
+            self.conn.execute("UPDATE folders SET freigabe = ? WHERE id = ?", (value, folder_id))
+
+    def shared_file_ids(self, anbieter: str) -> list[int]:
+        """Alle Dateien, die der Anbieter sehen darf: die nächste ausdrückliche Freigabe nach oben entscheidet."""
+        rows = self.conn.execute(
+            """WITH RECURSIVE down(id, freigabe) AS (
+                   SELECT id, IFNULL(freigabe, '[]') FROM folders WHERE parent_id IS NULL
+                   UNION ALL SELECT f.id, IFNULL(f.freigabe, down.freigabe) FROM folders f JOIN down ON f.parent_id = down.id)
+               SELECT files.id FROM files JOIN down ON files.folder_id = down.id
+               WHERE EXISTS (SELECT 1 FROM json_each(down.freigabe) WHERE value = ?)""",
+            (anbieter,),
+        )
+        return [r["id"] for r in rows]
 
     def file_ids_under(self, folder_id: int) -> list[int]:
         """Alle Dateien eines Ordners oder Moduls, Unterordner eingeschlossen (Suchbereich)."""

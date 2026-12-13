@@ -34,6 +34,7 @@ class FolderPatch(BaseModel):
     name: str | None = None
     parent_id: int | None = None
     chat_model: str | None = None  # nur Module; null = Standardmodell
+    freigabe: list[str] | None = None  # Cloud-Anbieter (providers.ANBIETER); null = wie Elternordner, [] = nur lokal
     fach: str | None = None  # nur Module; null = kein Fachpaket
 
 
@@ -64,6 +65,8 @@ def create_folder(body: FolderIn, s: Store = Depends(store)):
 def update_folder(folder_id: int, body: FolderPatch, request: Request, s: Store = Depends(store)):
     if "chat_model" in body.model_fields_set:
         s.set_chat_model(folder_id, body.chat_model)
+    if "freigabe" in body.model_fields_set:
+        s.set_freigabe(folder_id, body.freigabe)
     if "fach" in body.model_fields_set:
         if body.fach is not None and body.fach not in fach.available():
             raise UserError("Dieses Fachpaket ist auf diesem Rechner nicht vorhanden.")

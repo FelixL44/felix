@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, modelLabel, send, type Settings, type TrackedEvent, type Tree } from './api'
+import { api, modelLabel, send, type Folder, type Settings, type TrackedEvent, type Tree } from './api'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { StatsInfo } from './Onboarding'
@@ -207,6 +207,16 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
         </Section>
       )}
 
+      {modules.length > 0 && (
+        <Section title="Freigaben für Cloud-Modelle">
+          <p className="text-gray-600">
+            Standard: Alles bleibt auf diesem Rechner. Hier legst du fest, welche Anbieter Ausschnitte aus einem Ordner bekommen dürfen,
+            wenn du im Chat eines ihrer Modelle wählst. Unterordner übernehmen die Einstellung darüber, außer du stellst sie selbst ein.
+          </p>
+          <Freigaben tree={tree} anbieter={settings.anbieter} ask={ask} reloadTree={reloadTree} />
+        </Section>
+      )}
+
       <Section title="Vivi">
         <form
           className="flex flex-wrap items-end gap-2"
@@ -404,6 +414,52 @@ function Privacy({ settings, onSaved }: { settings: Settings; onSaved: (s: Setti
       </details>
     </Section>
   )
+}
+
+/** Je Ordner ein Kästchen pro Anbieter; angezeigt wird, was wirklich gilt (geerbt oder eigene Einstellung). */
+function Freigaben({ tree, anbieter, ask, reloadTree }: {
+  tree: Tree; anbieter: Record<string, string>; ask: ReturnType<typeof useDialog>['ask']; reloadTree: () => void
+}) {
+  const byId = new Map(tree.folders.map((f) => [f.id, f]))
+  const effective = (f: Folder): string[] => {
+    for (let x: Folder | undefined = f; x; x = x.parent_id === null ? undefined : byId.get(x.parent_id)) if (x.freigabe !== null) return x.freigabe
+    return []
+  }
+  const save = (f: Folder, freigabe: string[] | null) => send('PATCH', `/folders/${f.id}`, { freigabe }).then(reloadTree)
+  async function toggle(f: Folder, key: string, on: boolean) {
+    const now = effective(f)
+    if (
+      on &&
+      (await ask({
+        title: `„${f.name}“ für ${anbieter[key]} freigeben?`,
+        message: `Wählst du im Chat ein Modell von ${anbieter[key]}, schickt Vivi passende Ausschnitte aus diesem Ordner und seinen Unterordnern dorthin, ` +
+          'mit Dateinamen. Was einmal gesendet ist, lässt sich nicht zurückholen; Entfernen gilt nur für künftige Fragen. Darfst du die Unterlagen weitergeben?',
+        confirm: 'Freigeben',
+      })) === null
+    )
+      return
+    save(f, on ? [...now, key] : now.filter((k) => k !== key))
+  }
+  const rows = (parent: number | null, depth: number): ReactNode[] =>
+    tree.folders
+      .filter((f) => f.parent_id === parent && f.id !== tree.inbox)
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+      .flatMap((f) => [
+        <div key={f.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1" style={{ paddingLeft: depth * 20 }}>
+          <span className={`min-w-40 flex-1 ${depth === 0 ? 'font-medium' : ''}`}>{f.name}</span>
+          {Object.entries(anbieter).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={effective(f).includes(key)} onChange={(e) => toggle(f, key, e.target.checked)} />
+              {label}
+            </label>
+          ))}
+          {depth > 0 && f.freigabe !== null && (
+            <button className="text-sm text-gray-600 underline" onClick={() => save(f, null)}>wie darüber</button>
+          )}
+        </div>,
+        ...rows(f.id, depth + 1),
+      ])
+  return <div>{rows(null, 0)}</div>
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

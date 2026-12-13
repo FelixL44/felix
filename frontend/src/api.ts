@@ -1,6 +1,7 @@
 import type { Sound } from './reward'
 
-export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null; fach: string | null }
+export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null; fach: string | null
+  freigabe: string[] | null } // Cloud-Anbieter, die Ausschnitte bekommen dürfen; null = wie Elternordner (Modul: nur lokal)
 export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
 export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null; transcribe_with?: 'groq' | null }
 export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] } // inbox: Ordner „Eingang“, kein Modul
@@ -46,6 +47,7 @@ export type Settings = {
   remote_warning: string | null
   data_dir: string
   model_labels: Record<string, string> // Ollama-Name → Anzeigename („Jura-Modell“)
+  anbieter: Record<string, string> // Cloud-Anbieter für die Ordnerfreigabe: {anthropic: 'Claude (Anthropic, USA)'}
   faecher: Record<string, string> // installierte Fachpakete: {jura: 'Jura'}
   fach_modelle: Record<string, string | null> // installiertes Fachmodell je Fach (sonst null → Standard)
 }

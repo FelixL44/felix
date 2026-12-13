@@ -19,6 +19,9 @@ TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts 
 FOREIGN_SCRIPT = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
 EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
+# Cloud-Anbieter, denen sie Ordner freigeben kann (folders.freigabe). Pro Anbieter statt pro Modell, weil die Ausschnitte
+# an die Firma gehen; der Serverstandort steht im Namen, damit sie danach entscheiden kann (z. B. EU ja, USA nein).
+ANBIETER = {"anthropic": "Claude (Anthropic, USA)", "mistral": "Mistral (EU)"}
 CLOUD = ("Dieses Modell läuft in der Ollama-Cloud, nicht auf diesem Rechner: Ollama würde deine Unterlagen an ollama.com "
          "schicken. Vivi nutzt nur lokale Modelle. Bitte in den Einstellungen ein lokales Modell wählen.")
 

@@ -294,6 +294,16 @@ Wunsch des Auftraggebers: Vivi auch für Internetrecherche, als Alternative zu g
 - **Kosten** (Exa-Changelog, Dez. 2026 nachgelesen): `auto` 7 $ pro 1.000 Suchen inkl. Ausschnitte der ersten 10 Treffer, 10 $ Gratisguthaben/Monat (≈ 1.400 Suchen). „Zero Data Retention“ erst ab Exa-Tarif Growth; im Standardtarif speichert Exa die Anfragen (Dauer nicht nachgelesen).
 - Statistik: `chat_answer.internet`, `source_clicked.herkunft = internet`; keine Fragen/URLs. Tests: `test_exa.py` (MockTransport, Netzsperre bleibt). Ein echter Aufruf an Exa ist nicht getestet (kein Schlüssel).
 
+### Ordnerfreigabe pro Anbieter (feat/freigabe-anbieter, FEL-166, 13.12.2026)
+
+Teil von FEL-165 (Cloud-Modelle per CLI). Noch geht nichts hinaus: Die Cloud-Provider (FEL-170) und die Modellwahl im Chat (FEL-171) fehlen, bis dahin ruft niemand `search` mit `anbieter` auf.
+
+- **Pro Anbieter, nicht pro Modell** (`providers.ANBIETER`, Serverstandort im Namen): die Ausschnitte gehen an die Firma; so kann sie z. B. Mistral (EU) freigeben und Anthropic (USA) nicht.
+- `folders.freigabe` = JSON-Liste. `NULL` = wie der Elternordner (Modul: nur lokal), `[]` = ausdrücklich nur lokal. **Die nächste ausdrückliche Einstellung nach oben gewinnt** (`Store.shared_file_ids`, rekursive Abfrage + `json_each`): ein freigegebenes Modul mit gesperrtem Ordner „Klausuren“ geht. Verschobene Dateien bekommen die Freigabe des neuen Ordners. Der Eingang bleibt immer lokal (nicht einstellbar).
+- **Durchgesetzt an einer Stelle**: `search.search(..., anbieter=…)` schneidet Bereich bzw. ausgewählte Dateien (Notebook) mit den Freigaben; **ohne Bereich heißt das „alle freigegebenen“, nicht „alles“**. `None` = lokal, unverändert. Leere Menge → keine Quellen.
+- Einstellungen → „Freigaben für Cloud-Modelle“: Baum der Module und Ordner, Kästchen zeigen, was wirklich gilt; „wie darüber“ setzt einen Unterordner zurück. Jedes Freigeben fragt nach (Ausschnitte mit Dateinamen, schon Gesendetes lässt sich nicht zurückholen).
+- Tests: `test_freigabe.py` (Standard nichts, Modul inkl. Unterordner, Unterordner gewinnt, Zurücksetzen, verschobene Datei, Notebook-Auswahl, unbekannter Anbieter → 400).
+
 ### Fachmodelle (feat/fachmodelle, 20.11.2026)
 
 Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Vivi wählbar als „Jura-Modell“ usw. Lernprojekt des Auftraggebers; Fine-Tuning ändert Verhalten/Fachsprache, nicht Wissen (Wissen kommt weiter aus der Suche, später ggf. ein Hintergrund-Index je Fach, z. B. BGB).

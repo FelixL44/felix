@@ -157,6 +157,11 @@ MIGRATIONS = [
     """
     ALTER TABLE files ADD COLUMN transcribe_with TEXT;  -- 'groq': Aufnahme auf ihren ausdrücklichen Wunsch über Groq abschreiben
     """,
+    """
+    -- JSON-Liste von Anbietern (providers.ANBIETER), die Ausschnitte bekommen dürfen.
+    -- NULL = erbt vom Elternordner (Modul: nur lokal), [] = ausdrücklich nur lokal. Nächste Einstellung gewinnt.
+    ALTER TABLE folders ADD COLUMN freigabe TEXT;
+    """,
 ]
 
 
