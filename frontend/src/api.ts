@@ -44,6 +44,10 @@ export type Settings = {
   user_name: string
   onboarded: boolean
   telemetry: boolean | null // anonyme Nutzungsstatistik; null = noch nicht gefragt
+  auto_updates: boolean | null // Mac-App: beim Öffnen nach Updates suchen; null = noch nicht gefragt
+  app_version: string
+  updates_managed: boolean // über die Mac-App gestartet: nur dann gibt es Updates
+  update_failed: boolean // neue Version startete nicht, der Starter hat zurückgewechselt
   remote_warning: string | null
   data_dir: string
   model_labels: Record<string, string> // Ollama-Name → Anzeigename („Jura-Modell“)

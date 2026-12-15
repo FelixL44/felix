@@ -16,6 +16,17 @@ wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst I
 
 ## 1. Einmal einrichten (ca. 30–60 Minuten, braucht Internet)
 
+**Mac mit der Datei „Vivi-….dmg“ (empfohlen)**
+
+1. Doppelklick auf die heruntergeladene **Vivi-….dmg**. Zieh **Vivi.** auf **Programme**.
+2. Öffne **Vivi.** in deinem Ordner „Programme“ (oder über Spotlight: ⌘ + Leertaste, „Vivi“).
+3. Beim ersten Start richtet Vivi sich ein und zeigt dir den Fortschritt in einer Seite im Browser (5–15 Minuten,
+   lädt etwa 3 GB). Danach öffnet sie sich von selbst und richtet den Rest mit dir ein, wie unten in Schritt 4.
+
+Installiert wird nur in `~/Library/Application Support/Vivi`, deine Unterlagen liegen wie immer in `~/StudiRAG`.
+
+**Mit dem ZIP-Ordner (Windows, ältere Testversionen)**
+
 1. Leg den Ordner **Vivi** an einen festen Ort, z. B. in deinen Ordner „Dokumente“. Später nicht mehr verschieben.
 2. Öffne den Ordner und klicke mit der **rechten Maustaste** auf **Einrichten.command** → **Öffnen** → **Öffnen**.
    - Kommt stattdessen die Meldung „kann nicht geöffnet werden“: Öffne **Systemeinstellungen → Datenschutz & Sicherheit**,
@@ -27,7 +38,7 @@ wählen, keine Cloud-Modelle: Ob ein anderes Programm auf deinem Laptop selbst I
 
 ## 2. Vivi starten
 
-- Doppelklick auf **Vivi.** im Ordner Vivi. Es öffnet sich ein eigenes Fenster.
+- Doppelklick auf **Vivi.** (DMG-Version: im Ordner „Programme“, ZIP-Version: im Ordner Vivi). Es öffnet sich ein eigenes Fenster.
 - **Tipp:** Zieh **Vivi.** aus dem Ordner in dein **Dock**. Dann startest du es wie jedes andere Programm.
 - Ollama sollte laufen (Lama in der Menüleiste). Vivi versucht, es selbst zu starten.
 - Beenden: einfach das Fenster schließen.
@@ -183,6 +194,11 @@ Ausnahme ist der Text, den du selbst in Vivi' Rückfrage schreibst; darauf weist
 
 Unter **Einstellungen → Datenschutz** schaltest du die Statistik an oder aus (aus löscht, was noch nicht gesendet ist) und
 siehst unter „Was wird gesendet?“ jedes gezählte Ereignis.
+
+**Updates (nur die Mac-App aus der DMG):** Vivi fragt beim ersten Start, ob sie nach Updates schauen darf. Mit deinem Ja fragt
+sie höchstens einmal am Tag bei felixlick.me nach der neuesten Versionsnummer, ohne Kennung und ohne etwas von dir. Gibt es eine
+neue Version, zeigt Vivi einen Hinweis; aktualisiert wird erst, wenn du „Jetzt aktualisieren“ klickst. Startet die neue Version
+nicht, kehrt Vivi von selbst zur bisherigen zurück. Ändern unter **Einstellungen → Updates**.
 
 ## 4. Deine Daten sichern
 

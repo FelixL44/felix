@@ -15,7 +15,7 @@ from .settings import load
 from .storage import Store, UserError
 
 router = APIRouter(prefix="/api")
-SIZES = {"bge-m3": "1,2 GB", "qwen2.5:7b": "4,7 GB", "qwen2.5:3b": "1,9 GB", "llama3.1:8b": "4,9 GB"}
+SIZES = {"bge-m3": "1,2 GB", "qwen3.5:9b": "6,6 GB", "qwen2.5:7b": "4,7 GB", "qwen2.5:3b": "1,9 GB", "llama3.1:8b": "4,9 GB"}
 
 
 def needed(settings: dict) -> list[tuple[str, str]]:

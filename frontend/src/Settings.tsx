@@ -1,16 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, modelLabel, send, type Folder, type Settings, type TrackedEvent, type Tree } from './api'
+import { UpdateSettings } from './Updates'
 import { useDialog } from './Dialog'
 import { button } from './Files'
 import { StatsInfo } from './Onboarding'
 import { preview, SOUNDS } from './reward'
 
 type Problem = { title: string; help: string }
-type Props = { tree: Tree; settings: Settings; onSaved: (s: Settings) => void; reloadTree: () => void; onTour: () => void }
+type Props = { tree: Tree; settings: Settings; busy: boolean; onSaved: (s: Settings) => void; reloadTree: () => void; onTour: () => void }
 
 const field = 'w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-2 focus:outline-blue-500'
 
-export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Props) {
+export function SettingsPage({ tree, settings, busy, onSaved, reloadTree, onTour }: Props) {
   const [form, setForm] = useState({ ...settings, openai_api_key: '' })
   const [models, setModels] = useState<string[] | string>([]) // string = warum es keine Liste gibt
   const [problems, setProblems] = useState<Problem[] | null>(null)
@@ -105,7 +106,7 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
 
         <Field
           label="Chat-Modell"
-          hint={typeof models === 'string' ? models : 'Fehlt ein Modell? Im Programm „Terminal“: ollama pull qwen2.5:7b'}
+          hint={typeof models === 'string' ? models : 'Fehlt ein Modell? Im Programm „Terminal“: ollama pull qwen3.5:9b'}
         >
           {modelList.length ? (
             <select className={field} value={form.chat_model} onChange={(e) => set({ chat_model: e.target.value })}>
@@ -281,6 +282,12 @@ export function SettingsPage({ tree, settings, onSaved, reloadTree, onTour }: Pr
       <WebSearchKey settings={settings} onSaved={onSaved} />
 
       <Privacy settings={settings} onSaved={onSaved} />
+
+      {settings.updates_managed && (
+        <Section title="Updates">
+          <UpdateSettings settings={settings} onSaved={onSaved} busy={busy} />
+        </Section>
+      )}
 
       <Section title="Deine Daten">
         <p>

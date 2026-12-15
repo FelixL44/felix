@@ -1,6 +1,7 @@
 """Einstellungen (in SQLite) und ihre API: Modell-Server, Modelle, Temperatur, Kontextlänge, Verbindungstest."""
 
 import json
+import os
 import sqlite3
 import time
 
@@ -8,14 +9,15 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from . import fach
+from . import fach, updates
 from .api import store
 from .providers import ANBIETER, Ollama, ProviderError, get_provider, local_url, short
 from .storage import Conflict, Store, UserError
 from .telemetry import feedback_question
 
-# shortcut: nach dem Tempotest auf dem Intel-Mac ggf. ein kleineres Modell wählen (3–4B statt 7B)
-RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, Rückfragen, „nichts gefunden“
+# Modellvergleich FEL-160 (13.12.2026): bestes Modell bei Belegen und „nichts gefunden“ (vorher qwen2.5:7b).
+# shortcut: belegt 7,6 GB in Ollama, auf dem i9 (16 GB) noch ungemessen; passt es dort nicht, hier zurück auf qwen2.5:7b
+RECOMMENDED_CHAT_MODEL = "qwen3.5:9b"
 
 # Anzeigenamen in der Oberfläche (Ollama-Name ohne „:latest“ → Name für sie). Fachmodelle („felix-…“) sind eigene
 # Fine-Tunes, die mit „ollama create“ angelegt werden (training/); unbekannte Modelle zeigen ihren echten Namen.
@@ -63,6 +65,9 @@ DEFAULTS = {
     "feedback_pmf_asked": False,  # „Wie enttäuscht wärst du …“ schon gefragt (intern)
     "telemetry": None,  # anonyme Nutzungsstatistik: None = noch nicht gefragt, True/False = ihre Wahl (Standard aus)
     "install_id": "",  # zufällig, beim ersten Senden erzeugt (intern)
+    "auto_updates": None,  # Mac-App: beim Öffnen nach Updates suchen; None = noch nicht gefragt (updates.py)
+    "update_checked": 0.0,  # wann zuletzt im Netz nachgesehen (intern, höchstens einmal am Tag)
+    "update_manifest": None,  # zuletzt geladene, signierte latest.json (intern)
 }
 
 router = APIRouter(prefix="/api")
@@ -111,16 +116,20 @@ class SettingsIn(BaseModel):
     user_name: str | None = Field(default=None, max_length=40)
     onboarded: bool | None = None
     telemetry: bool | None = None
+    auto_updates: bool | None = None
     confirm_reindex: bool = False  # Wechsel des Embedding-Modells bewusst bestätigen
 
 
 def public(s: dict, request: Request) -> dict:
     """Für die Oberfläche: API-Schlüssel nie zurückgeben, nur ob einer gesetzt ist."""
-    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key")}
+    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key", "update_manifest", "update_checked")}
     out["openai_api_key_set"] = bool(s["openai_api_key"])
     out["groq_api_key_set"] = bool(s["groq_api_key"])
     out["exa_api_key_set"] = bool(s["exa_api_key"])
     out["remote_warning"] = remote_warning(s)
+    out["app_version"] = updates.version(updates.ROOT)
+    out["updates_managed"] = updates.managed()  # nur die Mac-App kann Updates einspielen
+    out["update_failed"] = bool(os.environ.get("VIVI_UPDATE_FAILED"))  # Starter hat nach einem Fehlstart zurückgewechselt
     out["data_dir"] = str(request.app.state.modules_dir.parent)
     out["model_labels"] = MODEL_LABELS
     out["anbieter"] = ANBIETER  # für die Ordnerfreigabe

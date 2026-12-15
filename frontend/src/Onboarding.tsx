@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, send, type Settings, type SetupStatus } from './api'
 import type { LearnTab, View } from './App'
 
-export type Stage = 'hello' | 'consent' | 'setup' | 'tour'
+export type Stage = 'hello' | 'consent' | 'updates' | 'setup' | 'tour'
 type Mood = 'idle' | 'talk' | 'happy' | 'idea' | 'think' | 'nod' | 'surprised' | 'angry' | 'sad'
 type Props = {
   stage: Stage
@@ -36,9 +36,12 @@ export function Onboarding({ stage: first, settings, onSaved, go, onClose }: Pro
     onClose()
   }
 
-  if (stage === 'hello') return <Hello settings={settings} onSaved={onSaved} next={() => setStage('consent')} />
   // Allein (schon eingerichtet, aber noch nicht gefragt): danach schließen statt weiter zur Einrichtung
-  if (stage === 'consent') return <Consent name={settings.user_name} onSaved={onSaved} next={first === 'consent' ? onClose : () => setStage('setup')} />
+  const alone = first === 'consent' || first === 'updates'
+  const afterConsent = () => (settings.updates_managed && settings.auto_updates === null ? setStage('updates') : alone ? onClose() : setStage('setup'))
+  if (stage === 'hello') return <Hello settings={settings} onSaved={onSaved} next={() => setStage('consent')} />
+  if (stage === 'consent') return <Consent name={settings.user_name} onSaved={onSaved} next={afterConsent} />
+  if (stage === 'updates') return <AskUpdates onSaved={onSaved} next={alone ? onClose : () => setStage('setup')} />
   if (stage === 'setup') return <Setup name={settings.user_name} next={() => setStage('tour')} skip={finish} />
   return <Tour name={settings.user_name} go={go} done={finish} />
 }
@@ -143,6 +146,40 @@ function Consent({ name, onSaved, next }: { name: string; onSaved: (s: Settings)
         <StatsInfo />
       </div>
       <p className="mt-4 text-sm text-gray-600">Unter Einstellungen → Datenschutz kannst du das jederzeit ändern und sehen, was gezählt wurde.</p>
+      {error && <p className="mt-3 text-red-700">{error}</p>}
+      <div className="mt-6 grid grid-cols-2 gap-2">
+        <button className="rounded-md border border-gray-300 px-4 py-2 font-medium hover:bg-gray-100" onClick={() => choose(false)}>
+          Lieber nicht
+        </button>
+        <button className={primary} onClick={() => choose(true)}>
+          Ja, gern
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+/** Nur in der Mac-App: Updates gibt es nur, wenn sie zustimmt (wie bei der Statistik, beide Knöpfe gleich sichtbar). */
+function AskUpdates({ onSaved, next }: { onSaved: (s: Settings) => void; next: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  async function choose(auto_updates: boolean) {
+    try {
+      onSaved(await send<Settings>('PUT', '/settings', { auto_updates }))
+      next()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <Modal label="Updates">
+      <Vivi mood="idea" className="mx-auto -mt-28 h-48" />
+      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Soll ich nach Updates schauen?</h2>
+      <p className="mt-3 text-gray-700">
+        Wenn es eine neue Version von mir gibt, sage ich dir Bescheid, und du entscheidest, wann ich mich aktualisiere. Dafür frage ich
+        höchstens einmal am Tag bei felixlick.me nach der neuesten Versionsnummer. Dabei geht nichts von dir mit, keine Unterlagen und
+        keine Kennung.
+      </p>
+      <p className="mt-4 text-sm text-gray-600">Unter Einstellungen → Updates kannst du das jederzeit ändern.</p>
       {error && <p className="mt-3 text-red-700">{error}</p>}
       <div className="mt-6 grid grid-cols-2 gap-2">
         <button className="rounded-md border border-gray-300 px-4 py-2 font-medium hover:bg-gray-100" onClick={() => choose(false)}>

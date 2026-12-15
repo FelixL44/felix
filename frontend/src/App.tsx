@@ -15,6 +15,7 @@ import { setSound } from './reward'
 import { Search } from './Search'
 import { SettingsPage } from './Settings'
 import { Viewer } from './Viewer'
+import { UpdateBanner } from './Updates'
 import { Icon } from './Icon'
 
 export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox' | 'notebooks'
@@ -66,6 +67,7 @@ export default function App() {
         setSettings(s)
         if (!s.onboarded) setOnboarding('hello') // erster Start: Vivi stellt sich vor
         else if (s.telemetry === null) setOnboarding('consent') // nach einem Update: einmal nach der Statistik fragen
+        else if (s.updates_managed && s.auto_updates === null) setOnboarding('updates') // erste Mac-App nach ZIP: einmal fragen
         else askFeedback('start')
       })
       .catch((e) => setError(e.message))
@@ -357,6 +359,7 @@ export default function App() {
       </aside>
 
       <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' || view === 'notebooks' ? 'overflow-hidden' : 'overflow-auto'}`}>
+        {settings && !onboarding && <UpdateBanner settings={settings} busy={answering || !!writing || !!status?.transcribing} />}
         {settings?.remote_warning && (
           <div role="alert" className="mb-4 flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
             <Icon name="warning" className="mt-0.5" /> {settings.remote_warning}
@@ -467,7 +470,7 @@ export default function App() {
           )}
           {view === 'inbox' && <Inbox tree={tree} run={run} upload={toInbox} openFile={(file) => setViewing({ file })} />}
           {view === 'search' && <Search key={query} query={query} openSource={(s, position) => openSource(s, 'suche', position)} />}
-          {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
+          {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} busy={answering || !!writing || !!status?.transcribing} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
         </div>
       </main>
 
