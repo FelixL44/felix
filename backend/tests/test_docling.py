@@ -145,3 +145,40 @@ def test_old_word_file_is_converted_with_libreoffice(client, tmp_path, monkeypat
     assert f["status"] == "done", f["error"]
     rows = client.app.state.index._table().to_arrow().to_pylist()
     assert any("alten Word-Datei" in r["text"] for r in rows if r["file_id"] == f["id"])
+
+
+@pytest.fixture
+def without_docling_parse(monkeypatch):
+    """Wie auf dem Intel-Mac: docling-parse fehlt (pyproject, override-dependencies), Docling liest PDFs mit pypdfium2."""
+    import importlib.util
+
+    from studirag import indexing
+
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a, **kw: None if name == "docling_parse" else find_spec(name, *a, **kw))
+    monkeypatch.setattr(indexing, "_tools", None)
+    yield
+    indexing._tools = None  # nächster Test baut den Konverter wieder mit docling-parse
+
+
+def test_pdfs_without_docling_parse_like_on_intel(without_docling_parse, client, tmp_path):
+    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+    from docling.datamodel.base_models import InputFormat
+
+    from studirag import indexing
+
+    src = tmp_path / "testdata"
+    make_testdata.build(src)
+    paths = [p for p in sorted(src.rglob("*")) if p.suffix in (".pdf", ".png")]
+    r = client.post("/api/files", data={"paths": [str(p.relative_to(src)) for p in paths]},
+                    files=[("files", ("x", p.read_bytes())) for p in paths])
+    assert r.status_code == 200, r.text
+    client.app.state.indexer.drain()
+    assert indexing._load_tools()[0].format_to_options[InputFormat.PDF].backend is PyPdfiumDocumentBackend
+    files = {f["name"]: f for f in client.get("/api/tree").json()["files"]}
+    assert {f["status"] for f in files.values()} == {"done"}
+    rows = client.app.state.index._table().to_arrow().to_pylist()
+    for name, phrase, page in [("Skript_Piaget.pdf", "A-nicht-B-Fehler", 2), ("Skript_Piaget.pdf", "Baillargeon", 4),
+                               ("VL05_Varianzanalyse_Scan.pdf", "Tukey", 2), ("Conformity_Review.pdf", "65 percent", 2),
+                               ("Tafelbild_Bystander.png", "Verantwortungsdiffusion", 1)]:
+        assert chunk_with(rows, files, name, phrase)[0] == page, (name, phrase)
