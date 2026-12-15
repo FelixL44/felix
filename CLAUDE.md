@@ -338,6 +338,15 @@ Ziel: Freundinnen laden eine DMG von felixlick.me, ziehen Vivi nach „Programme
 - `LSUIElement`: Das Bundle ist nur der Starter; im Dock soll das pywebview-Fenster erscheinen (eigenes Symbol per `webview.start(icon=…)`; Dock-Symbol und Name noch nicht angesehen). `start.sh` ergänzt `PATH` um `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, sonst findet die aus dem Finder gestartete App die Claude-CLI nicht.
 - Tests: `test_updates.py` (Zustimmung/täglich, nur Mac-App, manipulierte Signatur, kaputte/zu alte/unvollständige Pakete, nur App-Code entpackt, Starter: Wechsel, Rücknahme mit echter SQLite-Datei, erster Start, neuere DMG, fremde Ordnernamen).
 
+### Einstellungen, Verbindungen, Freigabe im Chat (FEL-182/184/185, 15.12.2026)
+
+Nach dem i9-Test (Einstellungen „hässlich und unintuitiv“, Claude ließ sich nicht verbinden). Prototypen in `prototypes/` (v3 gewählt).
+
+- **Einstellungen mit Seitenleiste** (`Settings.tsx`, `SettingsSection`, Rubrik in `App.tsx` gehalten): Allgemein, Modelle (Chat, Lernen, Schnellmodus, Prüfen, pro Modul; Server, Suchmodell, Kreativität, Kontext unter „Erweitert“), Verbindungen, Freigaben (nur mit Modulen), Töne, Datenschutz & Daten, Updates (nur Mac-App). Zeilen Beschriftung links/Steuerung rechts, wenig Text: Erklärungen nur, wo ein Schalter sonst unklar ist; was hinausgeht, steht nur beim Verbinden bzw. Freigeben.
+- **Verbindungen wie Integrationsseiten**: Raster „Verbunden / Verfügbar / Bald“ (Mistral, ChatGPT, Gemini nur als „Bald“), Suche und Kategorien, Details in einer Schublade. `GET /api/connections` (Claude installiert/angemeldet, Exa/Groq-Schlüssel ja/nein); `POST /api/connections/claude/login` öffnet auf dem Mac das Terminal mit `claude auth login` (fester Befehl, Pfad mit Anführungszeichen wird abgelehnt).
+- **Freigaben pro Anbieter**: oben Anbieter wählen, je Modul ein Schalter (halb = teilweise), Unterordner aufklappbar, abweichende mit „wie darüber“. Modul umschalten hebt Abweichungen für diesen Anbieter auf. Freigeben fragt weiter nach (Dialog).
+- **Freigabe im Chat**: `/api/chat/models` liefert Cloud-Modelle immer, mit `connected` und `allowed`. Nicht verbunden → „Verbinden“ (springt zu Einstellungen → Verbindungen), nicht freigegeben → Abfrage unter dem Eingabefeld mit Häkchen je Unterordner (Klausuren vorab aus; bei „Alle Module“ Modulauswahl). Gesperrt wird weiter beim Senden (`_validate_model`, 409).
+
 ### Fachmodelle (feat/fachmodelle, 20.11.2026)
 
 Ziel: eigene Fine-Tunes von Qwen (zuerst Jura, später Psychologie, BWL), in Vivi wählbar als „Jura-Modell“ usw. Lernprojekt des Auftraggebers; Fine-Tuning ändert Verhalten/Fachsprache, nicht Wissen (Wissen kommt weiter aus der Suche, später ggf. ein Hintergrund-Index je Fach, z. B. BGB).

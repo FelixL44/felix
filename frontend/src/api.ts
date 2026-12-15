@@ -68,6 +68,19 @@ export type ChatModel = {
   anbieter_label: string | null
   default: boolean
   coverage: ChatCoverage | null
+  connected: boolean // Cloud: CLI angemeldet (lokal immer true)
+  allowed: boolean // Cloud: verbunden und im Bereich etwas freigegeben
+}
+/** Wirksame Freigabe eines Ordners: die nächste ausdrückliche Einstellung nach oben (wie Store.shared_file_ids). */
+export function effectiveShare(folders: Folder[], f: Folder): string[] {
+  const byId = new Map(folders.map((x) => [x.id, x]))
+  for (let x: Folder | undefined = f; x; x = x.parent_id === null ? undefined : byId.get(x.parent_id)) if (x.freigabe !== null) return x.freigabe
+  return []
+}
+/** Alle Unterordner (beliebig tief), oberste zuerst. */
+export function descendants(folders: Folder[], id: number): Folder[] {
+  const kids = folders.filter((f) => f.parent_id === id).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  return kids.flatMap((k) => [k, ...descendants(folders, k.id)])
 }
 export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; model?: string | null; error?: string }
 export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; model: string | null; title: string; created_at: string }

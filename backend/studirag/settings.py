@@ -2,7 +2,10 @@
 
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
+import sys
 import time
 
 import httpx
@@ -11,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import fach, updates
 from .api import store
-from .providers import ANBIETER, Ollama, ProviderError, get_provider, local_url, short
+from .providers import ANBIETER, ClaudeCLI, Ollama, ProviderError, get_provider, local_url, short
 from .storage import Conflict, Store, UserError
 from .telemetry import feedback_question
 
@@ -248,3 +251,27 @@ def feedback_prompt(body: PromptIn, s: Store = Depends(store)):
             "feedback_pmf_asked": current["feedback_pmf_asked"] or question == "enttaeuscht",
         })  # fmt: skip
     return {"question": question}
+
+
+@router.get("/connections")
+def connections(s: Store = Depends(store)):
+    """Status der Verbindungen (Einstellungen → Verbindungen); Schlüssel werden nie zurückgegeben."""
+    cfg, claude = load(s.conn), ClaudeCLI()
+    return {
+        "claude": {"installed": bool(claude.exe), "logged_in": claude.logged_in()},
+        "exa": bool(cfg["exa_api_key"]),
+        "groq": bool(cfg["groq_api_key"]),
+    }
+
+
+@router.post("/connections/claude/login")
+def claude_login():
+    """Öffnet das Terminal mit „claude auth login“ (Anmeldung mit ihrem Abo im Browser). Fester Befehl, kein Text von außen."""
+    exe = shutil.which("claude")
+    if not exe:
+        raise UserError("Claude Code ist noch nicht installiert.")
+    if sys.platform != "darwin" or any(c in exe for c in "'\"\\"):
+        raise UserError("Bitte im Terminal eingeben: claude auth login")
+    script = f"tell application \"Terminal\" to do script \"'{exe}' auth login\""
+    subprocess.run(["osascript", "-e", script, "-e", 'tell application "Terminal" to activate'], timeout=10, check=False)
+    return {"ok": True}

@@ -61,30 +61,42 @@ def send_msg(c, chat_id: int, content: str, model: str | None = None):
     return c.post(f"/api/chats/{chat_id}/messages", json=body)
 
 
-def test_chat_models_lists_cloud_only_when_logged_in_and_shared_in_scope(env):
+def test_chat_models_always_list_claude_but_allow_it_only_when_logged_in_and_shared(env):
+    """FEL-185: Claude ist im Chat immer wählbar; freigegeben wird dort. Erlaubt erst mit Anmeldung und Freigabe."""
     c, _, claude = env
     soz = folder(c, "Sozialpsychologie")
     entw = folder(c, "Entwicklungspsychologie")
+    cloud = lambda fid: {m["model"]: m for m in c.get(f"/api/chat/models?folder_id={fid}").json() if m["anbieter"]}  # noqa: E731
 
-    # Standard: nichts freigegeben → nur lokale Modelle
     models = c.get(f"/api/chat/models?folder_id={soz}").json()
-    assert [m["model"] for m in models] == ["llama3.2:3b", "qwen2.5:7b"]
-    assert all(m["anbieter"] is None for m in models)
+    assert [m["model"] for m in models if m["anbieter"] is None] == ["llama3.2:3b", "qwen2.5:7b"]
     assert next(m for m in models if m["default"])["model"] == "qwen2.5:7b"
+    assert set(cloud(soz)) == {"claude/opus", "claude/sonnet", "claude/haiku"}
+    assert all(m["connected"] and not m["allowed"] and m["coverage"] is None for m in cloud(soz).values())
 
-    # Ganzes Modul freigegeben → Cloud-Modelle erscheinen ohne Teilbereichs-Warnung
     share(c, "Sozialpsychologie", ["anthropic"])
-    models = c.get(f"/api/chat/models?folder_id={soz}").json()
-    sonnet = next(m for m in models if m["model"] == "claude/sonnet")
-    assert sonnet["anbieter"] == "anthropic" and sonnet["label"] == "Claude Sonnet"
+    sonnet = cloud(soz)["claude/sonnet"]
+    assert sonnet["allowed"] and sonnet["label"] == "Claude Sonnet" and sonnet["anbieter"] == "anthropic"
     assert sonnet["coverage"]["partial"] is False and sonnet["coverage"]["hint"] is None
+    assert not any(m["allowed"] for m in cloud(entw).values())  # Nachbarmodul bleibt gesperrt
 
-    # Nicht freigegebenes Nachbarmodul → weiterhin nur lokal
-    assert [m["anbieter"] for m in c.get(f"/api/chat/models?folder_id={entw}").json()] == [None, None]
+    claude.logged_in = False  # CLI abgemeldet: sichtbar, aber nicht erlaubt
+    assert all(not m["connected"] and not m["allowed"] for m in cloud(soz).values())
 
-    # CLI abgemeldet → Cloud-Modelle verschwinden trotz Freigabe
-    claude.logged_in = False
-    assert all(m["anbieter"] is None for m in c.get(f"/api/chat/models?folder_id={soz}").json())
+
+def test_connections_report_claude_and_keys_without_revealing_them(client, monkeypatch):
+    from studirag import settings as settings_mod
+
+    class Cli:
+        exe, logged_in = "/usr/local/bin/claude", (lambda self: True)
+
+    monkeypatch.setattr(settings_mod, "ClaudeCLI", Cli)
+    client.put("/api/settings", json={"exa_api_key": "geheim-exa"})
+    r = client.get("/api/connections").json()
+    assert r == {"claude": {"installed": True, "logged_in": True}, "exa": True, "groq": False}
+    assert "geheim" not in json.dumps(r)
+    monkeypatch.setattr(settings_mod.shutil, "which", lambda name: None)
+    assert client.post("/api/connections/claude/login").status_code == 400  # nicht installiert: feste Meldung
 
 
 def test_partial_coverage_hints_for_folders_modules_and_notebooks(env):
@@ -95,7 +107,7 @@ def test_partial_coverage_hints_for_folders_modules_and_notebooks(env):
     share(c, "Klausuren", [])  # 2 von 3 Ordnern freigegeben (Notizen + Paper, Klausuren gesperrt)
 
     # Gesperrter Unterordner: kein Cloud-Modell wählbar
-    assert all(m["anbieter"] is None for m in c.get(f"/api/chat/models?folder_id={klausuren}").json())
+    assert not any(m["allowed"] for m in c.get(f"/api/chat/models?folder_id={klausuren}").json() if m["anbieter"])
 
     # Teilweise freigegebenes Modul: „Claude durchsucht 2 von 3 Ordnern“
     mod_models = c.get(f"/api/chat/models?folder_id={soz}").json()

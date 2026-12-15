@@ -21,7 +21,7 @@ from . import exa, fach, jobs, notebooks
 from .api import store
 from .db import connect
 from .providers import (
-    ANBIETER, CLOUD, CLOUD_PROVIDERS, FOREIGN_SCRIPT, ProviderError, cloud_anbieter, get_provider, is_cloud, short, warm_up,
+    ANBIETER, CLOUD, CLOUD_MODELS, CLOUD_PROVIDERS, FOREIGN_SCRIPT, ProviderError, cloud_anbieter, get_provider, is_cloud, short, warm_up,
 )
 from .search import label, search
 from .settings import label as model_label
@@ -319,7 +319,8 @@ def chat_models(
     chat_id: int | None = None,
     s: Store = Depends(store),
 ):
-    """Wählbare Modelle für den aktuellen Chat-Bereich samt Anbieter und Abdeckung."""
+    """Modelle für den aktuellen Chat-Bereich. Cloud-Modelle immer (FEL-185): connected = CLI angemeldet,
+    allowed = verbunden und im Bereich etwas freigegeben. Gesperrt wird beim Senden (_validate_model), nicht hier."""
     if chat_id is not None:
         chat = _chat(s, chat_id)
         module_id = chat["module_id"]
@@ -343,16 +344,19 @@ def chat_models(
         local = [default, *local]
 
     out = [
-        {"model": m, "label": model_label(m), "anbieter": None, "anbieter_label": None, "default": m == default, "coverage": None}
+        {"model": m, "label": model_label(m), "anbieter": None, "anbieter_label": None, "default": m == default, "coverage": None,
+         "connected": True, "allowed": True}
         for m in local
     ]
     for anbieter, anbieter_label in ANBIETER.items():
-        if anbieter not in CLOUD_PROVIDERS or (coverage := coverage_of(anbieter)) is None:
+        if anbieter not in CLOUD_PROVIDERS:
             continue
-        for m in CLOUD_PROVIDERS[anbieter](settings).list_models():
+        connected = bool(CLOUD_PROVIDERS[anbieter](settings).list_models())
+        coverage = coverage_of(anbieter)
+        for m in (m for m, (a, _) in CLOUD_MODELS.items() if a == anbieter):
             out.append({
                 "model": m, "label": model_label(m), "anbieter": anbieter, "anbieter_label": anbieter_label,
-                "default": m == default, "coverage": coverage,
+                "default": m == default, "coverage": coverage, "connected": connected, "allowed": connected and coverage is not None,
             })
     return out
 

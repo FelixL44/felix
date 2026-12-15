@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, byName, chatNoteText, folderPaths, send, streamChat, track, type ChatModel, type ChatRow, type Message, type Notebook, type Source, type Tree, type WebSearch } from './api'
+import { api, byName, chatNoteText, descendants, effectiveShare, folderPaths, send, streamChat, track, type ChatModel, type ChatRow, type Message, type Notebook, type Source, type Tree, type WebSearch } from './api'
 import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
@@ -21,15 +21,20 @@ type Props = {
   notebook?: Notebook
   modelLabels?: Record<string, string> // technischer Modellname → Anzeigename („Jura-Modell“, „Claude Sonnet“)
   fach?: string // Fachpaket des Moduls („Jura“): sucht zusätzlich mit Beispielfragen
+  reloadTree?: () => void // nach einer Freigabe im Chat
+  openConnections?: () => void // Einstellungen → Verbindungen
 }
 
-export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, web, onBusy, canRate, notebook, modelLabels, fach }: Props) {
+export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCreated, fastMode, setFastMode, web, onBusy, canRate, notebook, modelLabels, fach, reloadTree, openConnections }: Props) {
   const notebookId = notebook?.id ?? null
   const [chats, setChats] = useState<ChatRow[]>([])
   const [chatId, setChatId] = useState<number | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [chatModels, setChatModels] = useState<ChatModel[]>([])
   const [chosenModel, setChosenModel] = useState<string | null>(null)
+  // Cloud-Modell gewählt, aber nicht verbunden bzw. im Bereich nicht freigegeben: Vivi fragt direkt hier (FEL-185)
+  const [pending, setPending] = useState<{ model: ChatModel; kind: 'connect' | 'share' } | null>(null)
+  const [shareIds, setShareIds] = useState<number[]>([])
   const [input, setInput] = useState('')
   const [scope, setScope] = useState('') // '' = ganzes Modul bzw. alle Module
   const [selectedFiles, setSelectedFiles] = useState<number[] | null>(initialFileId === null ? null : [initialFileId])
@@ -92,13 +97,49 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
 
   const activeModel = (chosenModel ? chatModels.find((m) => m.model === chosenModel) : undefined)
     ?? chatModels.find((m) => m.default)
-    ?? chatModels[0]
+    ?? chatModels.find((m) => m.allowed)
   const isCloud = Boolean(activeModel?.anbieter)
   const formatModel = (id: string) => modelLabels?.[id.replace(/:latest$/, '')] ?? chatModels.find((m) => m.model === id)?.label ?? id
 
+  // Freigeben im Chat: der Bereich des Chats (Ordner, Modul, Modul des Notebooks); bei „Alle Module“ wählt sie Module
+  const shareRoot = notebook ? notebook.module_id : scope ? Number(scope) : moduleId
+  const shareFolders = tree.folders.filter((f) => f.id !== tree.inbox)
+  const shareChoices = shareRoot !== null ? descendants(shareFolders, shareRoot) : shareFolders.filter((f) => f.parent_id === null)
+  const provName = (m: ChatModel) => (m.anbieter_label ?? '').split(' (')[0]
+
+  async function confirmShare() {
+    if (!pending?.model.anbieter) return
+    const prov = pending.model.anbieter
+    const add = (f: (typeof shareFolders)[number]) => send('PATCH', `/folders/${f.id}`, { freigabe: [...new Set([...effectiveShare(shareFolders, f), prov])] })
+    try {
+      if (shareRoot !== null) {
+        await add(shareFolders.find((f) => f.id === shareRoot)!)
+        for (const d of shareChoices) {
+          if (!shareIds.includes(d.id)) await send('PATCH', `/folders/${d.id}`, { freigabe: effectiveShare(shareFolders, d).filter((k) => k !== prov) })
+          else if (d.freigabe !== null && !d.freigabe.includes(prov)) await send('PATCH', `/folders/${d.id}`, { freigabe: [...d.freigabe, prov] })
+        }
+      } else {
+        for (const m of shareChoices.filter((f) => shareIds.includes(f.id))) await add(m)
+      }
+      setChosenModel(pending.model.model)
+      setPending(null)
+      reloadTree?.()
+      loadModels()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
   function pickModel(next: string) {
-    setChosenModel(next)
     const picked = chatModels.find((m) => m.model === next)
+    if (picked?.anbieter && !picked.allowed) {
+      setPending({ model: picked, kind: picked.connected ? 'share' : 'connect' })
+      // Vorauswahl: alle Unterordner außer Klausuren; bei „Alle Module“ erst einmal keins
+      setShareIds(shareRoot !== null ? shareChoices.filter((f) => !/klausur/i.test(f.name)).map((f) => f.id) : [])
+      return
+    }
+    setPending(null)
+    setChosenModel(next)
     if (picked && !picked.anbieter) send('POST', '/warmup', { model: next }).catch(() => {})
   }
 
@@ -452,13 +493,17 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
                 {cloudGroups.length > 0 ? (
                   <>
                     {localModels.length > 0 && (
-                      <optgroup label="Lokal auf diesem Rechner">
+                      <optgroup label="Lokal">
                         {localModels.map((m) => <option key={m.model} value={m.model}>{m.label}</option>)}
                       </optgroup>
                     )}
                     {cloudGroups.map((g) => (
-                      <optgroup key={g.label} label={g.label}>
-                        {g.items.map((m) => <option key={m.model} value={m.model}>{m.label}</option>)}
+                      <optgroup key={g.label} label={g.label.split(' (')[0]}>
+                        {g.items.map((m) => (
+                          <option key={m.model} value={m.model}>
+                            {m.label}{!m.connected ? ' · verbinden' : !m.allowed ? ' · nicht freigegeben' : ''}
+                          </option>
+                        ))}
                       </optgroup>
                     ))}
                   </>
@@ -473,6 +518,44 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
               ) : isCloud && activeModel?.anbieter_label ? (
                 <span className="text-gray-500">{activeModel.anbieter_label}</span>
               ) : null}
+            </div>
+          )}
+          {pending && (
+            <div role="dialog" aria-label="Cloud-Modell freigeben" className="mt-2 rounded-md bg-blue-50 p-3 text-sm">
+              {pending.kind === 'connect' ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>{provName(pending.model)} ist noch nicht verbunden.</span>
+                  {openConnections && <button type="button" className="rounded-full bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-700" onClick={openConnections}>Verbinden</button>}
+                  <button type="button" className="text-gray-600 underline" onClick={() => setPending(null)}>Abbrechen</button>
+                </div>
+              ) : (
+                <>
+                  <p className="font-medium">
+                    {shareRoot !== null
+                      ? `„${shareFolders.find((f) => f.id === shareRoot)?.name}“ für ${provName(pending.model)} freigeben?`
+                      : `Welche Module darf ${provName(pending.model)} sehen?`}
+                  </p>
+                  {shareChoices.length > 0 && (
+                    <div className="my-2 space-y-1">
+                      {shareChoices.map((f) => (
+                        <label key={f.id} className="flex items-center gap-2">
+                          <input type="checkbox" checked={shareIds.includes(f.id)}
+                            onChange={(e) => setShareIds(e.target.checked ? [...shareIds, f.id] : shareIds.filter((id) => id !== f.id))} />
+                          {f.name}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mb-2 text-gray-600">Sendet bei Fragen hier passende Ausschnitte (mit Dateinamen) und deine Frage.</p>
+                  <div className="flex gap-2">
+                    <button type="button" className="rounded px-3 py-1.5 hover:bg-gray-100" onClick={() => setPending(null)}>Abbrechen</button>
+                    <button type="button" disabled={shareRoot === null && shareIds.length === 0} onClick={confirmShare}
+                      className="rounded-full bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                      Freigeben
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </form>

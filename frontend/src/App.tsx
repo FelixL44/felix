@@ -13,7 +13,7 @@ import { Onboarding, type Stage } from './Onboarding'
 import { Quiz } from './Quiz'
 import { setSound } from './reward'
 import { Search } from './Search'
-import { SettingsPage } from './Settings'
+import { SettingsPage, type SettingsSection } from './Settings'
 import { Viewer } from './Viewer'
 import { UpdateBanner } from './Updates'
 import { Icon } from './Icon'
@@ -42,6 +42,7 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [view, setView] = useState<View>('files')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('allgemein')
   const [learnTab, setLearnTab] = useState<LearnTab>('cards')
   const [quizChoice, setQuizChoice] = useState(true) // Multiple Choice: auf älteren Laptops eine Minute schneller je Frage
   const [query, setQuery] = useState('')
@@ -434,6 +435,8 @@ export default function App() {
               web={web}
               openSource={(s) => openSource(s, 'chat', s.n)}
               onNoteCreated={openNote}
+              reloadTree={load}
+              openConnections={() => { setSettingsSection('verbindungen'); setView('settings') }}
               onBusy={setAnswering}
               canRate={settings?.telemetry === true}
               modelLabels={settings?.model_labels}
@@ -471,7 +474,7 @@ export default function App() {
           )}
           {view === 'inbox' && <Inbox tree={tree} run={run} upload={toInbox} openFile={(file) => setViewing({ file })} />}
           {view === 'search' && <Search key={query} query={query} openSource={(s, position) => openSource(s, 'suche', position)} />}
-          {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} busy={answering || !!writing || !!status?.transcribing} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
+          {view === 'settings' && settings && <SettingsPage section={settingsSection} setSection={setSettingsSection} tree={tree} settings={settings} busy={answering || !!writing || !!status?.transcribing} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
         </div>
       </main>
 
