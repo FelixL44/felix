@@ -81,6 +81,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         app.state.sender = Sender(app.state.db_path)
         if start_worker:
             indexer.start()
+            threading.Thread(target=onboarding.auto_pull, args=(app,), daemon=True).start()  # fehlende Modelle laden
             app.state.sender.start()  # sendet nur mit Zustimmung
         session_path = session.session_file(data_dir, PORT)
         session.publish(session_path, app.state.session_token)

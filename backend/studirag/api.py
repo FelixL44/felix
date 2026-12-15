@@ -232,7 +232,7 @@ def status(request: Request, s: Store = Depends(store)):
     counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
     request.app.state.track.last_active = time.time()  # die Oberfläche fragt alle 2 s: so lange ist das Fenster offen
     indexer = request.app.state.indexer
-    return {"counts": counts, "problem": indexer.problem, "transcribing": indexer.transcription()}
+    return {"counts": counts, "problem": indexer.problem, "transcribing": indexer.transcription(), "pull": request.app.state.pull}
 
 
 @router.post("/search")

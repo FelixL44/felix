@@ -37,7 +37,8 @@ def _missing(model: str, title: str) -> dict:
     if short(model).startswith("felix-"):
         return {"title": f"{title} „{label(model)}“ fehlt", "help": "Fachmodelle werden auf diesem Rechner mit „ollama create“ "
                 "angelegt (siehe training/). Bis dahin ein anderes Modell wählen, z. B. das Standard-Modell."}
-    return {"title": f"{title} „{model}“ fehlt", "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {model}"}
+    return {"title": f"{title} „{model}“ fehlt", "help": f"Vivi lädt es von selbst, sobald Ollama läuft (Fortschritt unten links). "
+            f"Falls nicht: im Programm „Terminal“ eingeben und Enter drücken: ollama pull {model}"}
 
 DEFAULTS = {
     "provider": "ollama",  # oder "openai" (OpenAI-kompatibler Server)

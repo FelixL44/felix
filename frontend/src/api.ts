@@ -8,7 +8,7 @@ export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] 
 export type Kind = 'folder' | 'file'
 export type Upload = { file: File; path: string }
 export type Transcribing = { file_id: number; name: string; anteil: number; rest_s: number | null; groq?: boolean; wartet_s?: number | null }
-export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null; transcribing?: Transcribing | null }
+export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null; transcribing?: Transcribing | null; pull?: SetupStatus['pull'] }
 
 /** Vorlesungsaufnahmen (wie storage.MEDIA); ihre „Seite“ ist Minute + 1 */
 export const isMedia = (name: string) => /\.(mp3|m4a|wav|aac|ogg|opus|flac|mp4|m4v|mov|webm|mkv)$/i.test(name)

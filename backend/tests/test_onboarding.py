@@ -77,3 +77,37 @@ def test_pull_errors_are_shown(client, ollama):
     client.put("/api/settings", json={"ollama_url": ollama, "chat_model": "gibtsnicht:1b", "cards_model": ""})
     client.post("/api/setup/pull")
     assert wait_for_pull(client)["pull"]["error"] == "Ollama konnte „gibtsnicht:1b“ nicht laden: file does not exist"
+
+
+def test_missing_models_load_without_a_click(client, ollama):
+    """FEL-181: Auch wer in der Einrichtung „Später“ klickt, bekommt die Modelle, sobald Ollama läuft."""
+    from studirag import onboarding
+
+    client.put("/api/settings", json={"ollama_url": ollama, "chat_model": "qwen3.5:9b", "cards_model": "felix-jura:7b"})
+    assert onboarding.check_and_pull(client.app) == ["qwen3.5:9b"]  # Fachmodelle gibt es nicht zum Herunterladen
+    assert onboarding.check_and_pull(client.app) == []  # läuft schon
+    assert client.get("/api/status").json()["pull"]["model"] in ("qwen3.5:9b", None)  # Fortschritt unten links
+    assert wait_for_pull(client)["pull"]["error"] is None and "qwen3.5:9b" in FakeOllama.models
+    assert onboarding.check_and_pull(client.app) == []  # nichts mehr zu tun
+
+
+def test_after_a_failed_pull_vivi_waits_before_retrying(client, ollama, monkeypatch):
+    from studirag import onboarding
+
+    FakeOllama.broken = {"gibtsnicht:1b"}
+    client.put("/api/settings", json={"ollama_url": ollama, "chat_model": "gibtsnicht:1b", "cards_model": ""})
+    assert onboarding.check_and_pull(client.app) == ["gibtsnicht:1b"]
+    wait_for_pull(client)
+    assert onboarding.check_and_pull(client.app) == []  # nicht alle 30 s von vorn (z. B. ohne Internet)
+    now = time.time()
+    monkeypatch.setattr(onboarding.time, "time", lambda: now + onboarding.RETRY_AFTER + 1)
+    assert onboarding.check_and_pull(client.app) == ["gibtsnicht:1b"]
+    wait_for_pull(client)
+
+
+def test_without_ollama_nothing_is_pulled(client):
+    from studirag import onboarding
+
+    client.put("/api/settings", json={"ollama_url": "http://127.0.0.1:9"})  # hier läuft nichts
+    assert onboarding.check_and_pull(client.app) == []
+    assert client.get("/api/status").json()["pull"]["running"] is False

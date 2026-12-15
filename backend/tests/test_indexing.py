@@ -48,7 +48,9 @@ def test_new_files_are_indexed_and_other_formats_marked(client, parsed):
     assert drain(client) == 1
     assert files(client)["notiz.txt"]["status"] == "done"
     assert client.app.state.index.count(txt) == 2
-    assert client.get("/api/status").json() == {"counts": {"done": 1, "unsupported": 1}, "problem": None, "transcribing": None}
+    status = client.get("/api/status").json()
+    assert status["pull"]["running"] is False  # Modelle laden (onboarding.auto_pull)
+    assert {k: v for k, v in status.items() if k != "pull"} == {"counts": {"done": 1, "unsupported": 1}, "problem": None, "transcribing": None}
 
 
 def test_delete_removes_chunks_also_for_whole_folders(client, parsed):

@@ -345,6 +345,7 @@ export default function App() {
             </span>
           </div>
         )}
+        {status?.pull?.running && <ModelDownload pull={status.pull} />}
         <p role="status" className="smallcaps px-5 py-3 text-gray-600">
           {working > (transcribing ? 1 : 0)
             ? `Lese Dateien ein … noch ${working - (transcribing ? 1 : 0)}`
@@ -503,6 +504,23 @@ export default function App() {
         />
       )}
       {dialog}
+    </div>
+  )
+}
+
+/** Fehlende Modelle lädt Vivi von selbst, sobald Ollama läuft (onboarding.auto_pull, FEL-181). */
+function ModelDownload({ pull }: { pull: NonNullable<Status['pull']> }) {
+  const share = pull.total ? pull.completed / pull.total : 0
+  return (
+    <div className="smallcaps px-5 pt-3 text-gray-600" role="status">
+      <span className="block truncate" title={pull.model ?? ''}>
+        Lade {pull.model ?? 'Modell'}
+      </span>
+      <span className="block">{pull.total ? `${Math.round(share * 100)} % von ${(pull.total / 1e9).toFixed(1).replace('.', ',')} GB` : 'starte …'}</span>
+      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Modell laden"
+        aria-valuenow={Math.round(share * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <span className="block h-full rounded-full bg-blue-600 transition-all" style={{ width: `${share * 100}%` }} />
+      </span>
     </div>
   )
 }

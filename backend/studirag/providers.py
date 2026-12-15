@@ -79,7 +79,8 @@ def not_installed(model: str) -> str:
     """„nicht installiert“ muss drinbleiben: daran erkennt telemetry.error_code den Fall."""
     if short(model).startswith("felix-"):  # Fachmodelle gibt es nicht zum Herunterladen (training/)
         return f"Das Fachmodell „{model}“ ist in Ollama nicht installiert. Es wird mit „ollama create“ angelegt (siehe training/)."
-    return f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}"
+    return (f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Vivi lädt es von selbst, sobald Ollama läuft; "
+            f"den Fortschritt siehst du unten links. Falls nicht, im Terminal: ollama pull {model}")
 
 
 def _ollama_post(url: str, *, json: dict, timeout, trust_env=False, follow_redirects=False):
@@ -99,7 +100,7 @@ def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     except httpx.TransportError:
         raise EmbedderUnavailable("Ollama ist nicht erreichbar oder die Verbindung konnte nicht bestätigt werden. Bitte die Ollama-App starten.") from None
     if r.status_code == 404:
-        raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Im Terminal laden mit: ollama pull {model}")
+        raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Vivi lädt es von selbst, sobald Ollama läuft (Fortschritt unten links).")
     r.raise_for_status()
     return r.json()["embeddings"]
 
