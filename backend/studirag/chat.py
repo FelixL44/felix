@@ -405,7 +405,9 @@ def ask(chat_id: int, body: MessageIn, request: Request, s: Store = Depends(stor
     answer_model = None
     if sources:
         fach_name = fach.FAECHER.get(module["fach"] or "", {}).get("name") if module else None
-        messages = build_messages(body.content, sources, history, fast=fast, notebook=book, fach_name=fach_name, web=web)
+        # Name/Beschreibung des Notebooks gehören zu keinem freigegebenen Ordner: an Cloud-Anbieter gehen sie nicht mit
+        messages = build_messages(body.content, sources, history, fast=fast, notebook=book if anbieter is None else None,
+                                  fach_name=fach_name, web=web)
         provider = CLOUD_PROVIDERS[anbieter](settings) if anbieter else get_provider(settings)
         start = partial(provider.chat_stream, model, messages)
         answer_model = model

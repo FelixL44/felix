@@ -267,3 +267,20 @@ def test_telemetry_records_only_allowlisted_models_and_anbieter(env):
     dump = json.dumps(events, ensure_ascii=False)
     for secret in ("geheimes-eigenes-modell", "Sozialpsychologie", "Notizen", "Klausuren"):
         assert secret not in dump
+
+
+def test_notebook_name_and_description_never_go_to_cloud(env):
+    c, local, claude = env
+    soz = folder(c, "Sozialpsychologie")
+    share(c, "Notizen", ["anthropic"])
+    files = {f["name"]: f["id"] for f in c.get("/api/tree").json()["files"]}
+    book = c.post("/api/notebooks", json={"module_id": soz, "name": "Geheimprojekt", "description": "Vertrauliche Gliederung"}).json()
+    c.post(f"/api/notebooks/{book['id']}/sources", json={"file_ids": [files["bystander.txt"]]})
+    chat_id = c.post("/api/chats", json={"notebook_id": book["id"]}).json()["id"]
+
+    assert send_msg(c, chat_id, "Was ist Verantwortungsdiffusion?", model="claude/sonnet").status_code == 200
+    sent = json.dumps(claude.calls[-1][1], ensure_ascii=False)
+    assert "Verantwortungsdiffusion" in sent and "Geheimprojekt" not in sent and "Vertrauliche" not in sent
+
+    send_msg(c, chat_id, "Und lokal?", model="qwen2.5:7b")  # lokal bleibt die Projektinformation dabei
+    assert "Vertrauliche Gliederung" in json.dumps(local.calls[-1], ensure_ascii=False)

@@ -86,7 +86,9 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
     return () => { alive = false }
   }, [modelsUrl])
 
-  useEffect(() => loadModels(), [loadModels, tree, notebook])
+  useEffect(() => {
+    return loadModels() // Aufräumfunktion: verwirft veraltete Antworten beim Bereichswechsel
+  }, [loadModels, tree, notebook])
 
   const activeModel = (chosenModel ? chatModels.find((m) => m.model === chosenModel) : undefined)
     ?? chatModels.find((m) => m.default)
