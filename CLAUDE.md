@@ -338,6 +338,15 @@ Ziel: Freundinnen laden eine DMG von felixlick.me, ziehen Vivi nach „Programme
 - `LSUIElement`: Das Bundle ist nur der Starter; im Dock soll das pywebview-Fenster erscheinen (eigenes Symbol per `webview.start(icon=…)`; Dock-Symbol und Name noch nicht angesehen). `start.sh` ergänzt `PATH` um `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, sonst findet die aus dem Finder gestartete App die Claude-CLI nicht.
 - Tests: `test_updates.py` (Zustimmung/täglich, nur Mac-App, manipulierte Signatur, kaputte/zu alte/unvollständige Pakete, nur App-Code entpackt, Starter: Wechsel, Rücknahme mit echter SQLite-Datei, erster Start, neuere DMG, fremde Ordnernamen).
 
+### Windows-Installer (FEL-187, 16.12.2026)
+
+Vater und Bruder haben ThinkPads; kein ZIP, kein Terminal. Bewusst **unsigniert** (Auftraggeber: gratis, „Trotzdem ausführen“ ist ok).
+
+- `windows/build_setup.sh` baut auf dem Mac mit NSIS (`brew install makensis`) `release/Vivi-<version>-Setup.exe` (~3 MB): `vivi.nsi` installiert ohne Adminrechte nach `%LOCALAPPDATA%\Programs\Vivi` (Startmenü, Desktop, Deinstallation unter „Apps“; die Deinstallation löscht auch `%LOCALAPPDATA%\Vivi`, nie `StudiRAG`). Verknüpfungen starten `powershell -WindowStyle Hidden -File start.ps1`.
+- `windows/start.ps1` (mit UTF-8-BOM, sonst zerlegt PowerShell 5.1 die Umlaute): uv fest mit SHA-256 nach `%LOCALAPPDATA%\Vivi\uv-<version>`, Python 3.12, dann `pythonw -I launcher.py --window`. Derselbe `macos/launcher.py`: unter Windows Daten/Protokoll in `%LOCALAPPDATA%\Vivi`, `msvcrt`-Sperre statt `fcntl`, `.venv\Scripts\python.exe`, Kindprozesse mit `CREATE_NO_WINDOW` (auch `uv sync` in `updates.py`), Ausgaben ins Protokoll. Updates über dasselbe Paket wie am Mac.
+- Website: `projects/vivi.html` zeigt je Plattform einen Knopf, nur wenn `vivi/Vivi-<version>.dmg` bzw. `vivi/Vivi-<version>-Setup.exe` per HEAD da ist (Version aus `latest.json`). Veröffentlichen: erst `./macos/build_dmg.sh "Was neu ist"` (Update-Paket + `latest.json`, auch ohne Apple-Signatur), dann `VIVI_SITE=… ./windows/build_setup.sh`.
+- **Nicht getestet**: auf echtem Windows (Installer, PowerShell-Start, pythonw, Sperre, Update). Erst auf dem ThinkPad des Vaters prüfen. Bekanntes Risiko: Virenscanner melden unsignierte NSIS-Installer manchmal fälschlich.
+
 ### Einstellungen, Verbindungen, Freigabe im Chat (FEL-182/184/185, 15.12.2026)
 
 Nach dem i9-Test (Einstellungen „hässlich und unintuitiv“, Claude ließ sich nicht verbinden). Prototypen in `prototypes/` (v3 gewählt).

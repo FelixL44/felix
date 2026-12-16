@@ -6,8 +6,10 @@
 - Startet die aktive Version und wartet. Beendet sie sich mit Code 42, liegt ein vorbereitetes Update bereit
   (updates.py): Datenbank sichern, neue Version starten, erst nach ihrer Startbestätigung aktiv setzen, sonst
   Sicherung zurückspielen und die bisherige Version öffnen.
-Im Bundle selbst wird nie etwas geschrieben, sonst bräche die Signatur."""
-import fcntl
+Im Bundle selbst wird nie etwas geschrieben, sonst bräche die Signatur.
+
+Windows (FEL-187): derselbe Starter, aufgerufen von start.ps1 mit pythonw (ohne Konsole); Daten unter
+%LOCALAPPDATA%\\Vivi, Kindprozesse ohne Konsolenfenster, Ausgaben ins Protokoll."""
 import json
 import os
 import re
@@ -24,13 +26,24 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+WINDOWS = sys.platform == "win32"
 SEED = Path(__file__).resolve().parent / "app"
-HOME = Path(os.environ.get("VIVI_HOME") or Path.home() / "Library/Application Support/Vivi")
+DEFAULT_HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Vivi" if WINDOWS else Path.home() / "Library/Application Support/Vivi"
+HOME = Path(os.environ.get("VIVI_HOME") or DEFAULT_HOME)
 VERSIONS = HOME / "versions"
 NAME = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9_]+")
 UPDATE = 42  # Exit-Code der App: Update liegt bereit
 READY_TIMEOUT = 180  # Sekunden, bis die neue Version ihr Fenster zeigen muss
-LOG = Path.home() / "Library/Logs/Vivi.log"
+LOG = HOME / "Vivi.log" if WINDOWS else Path.home() / "Library/Logs/Vivi.log"
+if WINDOWS and sys.stdout is None:  # pythonw hat keine Konsole: alles ins Protokoll (start.sh leitet am Mac selbst um)
+    HOME.mkdir(parents=True, exist_ok=True)
+    sys.stdout = sys.stderr = open(LOG, "a", encoding="utf8", buffering=1)
+# Windows: Kindprozesse (uv, Python) ohne eigenes Konsolenfenster, ihre Ausgabe ins Protokoll
+QUIET = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+
+
+def python_in(folder: Path) -> Path:
+    return folder / "backend/.venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
 
 
 def record(path: Path, value) -> None:
@@ -61,7 +74,7 @@ def folder_for(name: str) -> Path:
 
 def usable(name) -> bool:
     try:
-        return (folder_for(name) / "backend/.venv/bin/python").exists()
+        return python_in(folder_for(name)).exists()
     except ValueError:
         return False
 
@@ -73,12 +86,13 @@ def backup(source: Path, dest: Path) -> None:
 
 def app_command(folder: Path, *args: str) -> list[str]:
     # -c statt des Skripts in .venv/bin: dessen Shebang verträgt das Leerzeichen in „Application Support“ nicht sicher
-    return [str(folder / "backend/.venv/bin/python"), "-c", "from studirag.main import run; run()", *args]
+    return [str(python_in(folder)), "-c", "from studirag.main import run; run()", *args]
 
 
 def start(folder: Path, args: list[str], **extra: str) -> subprocess.Popen:
     env = dict(os.environ, VIVI_INSTALL_ROOT=str(HOME), **extra)
-    return subprocess.Popen(app_command(folder, *args), cwd=folder / "backend", env=env)
+    out = {"stdout": sys.stdout, "stderr": subprocess.STDOUT} if WINDOWS else {}  # Mac: start.sh leitet schon ins Protokoll
+    return subprocess.Popen(app_command(folder, *args), cwd=folder / "backend", env=env, **QUIET, **out)
 
 
 # --- Einrichtung mit Fortschrittsseite --------------------------------------------------------------------------
@@ -145,7 +159,7 @@ class Progress:
 
     def run(self, cmd: list[str], **kw) -> None:
         """Befehl ausführen, Ausgabe ins Log und die letzte Zeile auf die Seite (auch Fortschrittsbalken mit \\r)."""
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw, **QUIET)
         rest = b""
         while chunk := proc.stdout.read1(4096):
             sys.stdout.buffer.write(chunk)
@@ -263,8 +277,15 @@ def main(args: list[str]) -> int:
     VERSIONS.mkdir(parents=True, exist_ok=True)
     lock = open(HOME / "launcher.lock", "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:  # Vivi läuft schon: nur ein Fenster öffnen (main.run findet die laufende Instanz)
+        if WINDOWS:
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:  # Vivi läuft schon (BlockingIOError bzw. PermissionError unter Windows): nur ein Fenster öffnen (main.run findet die laufende Instanz)
         active = read(HOME / "active.json")
         return start(folder_for(active), [*args, "--reopen"]).wait() if usable(active) else 0
     return launch(args)

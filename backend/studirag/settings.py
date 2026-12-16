@@ -281,7 +281,8 @@ def claude_login():
     return {"ok": True}
 
 
-LOG = Path.home() / "Library/Logs/Vivi.log"  # Mac-App und Vivi..app schreiben hierhin
+# Mac-App und Vivi..app schreiben nach ~/Library/Logs, der Windows-Installer nach %LOCALAPPDATA%\Vivi (macos/launcher.py)
+LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Vivi/Vivi.log" if sys.platform == "win32" else Path.home() / "Library/Logs/Vivi.log"
 LOG_TAIL = 64 * 1024  # Bytes vom Ende des Protokolls
 
 

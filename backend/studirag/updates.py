@@ -139,7 +139,8 @@ def prepare(home: Path, info: dict) -> Path:
             raise ValueError("Unvollständiges Update")
         env = dict(os.environ, UV_PROJECT_ENVIRONMENT=str(target / "backend/.venv"))
         subprocess.run([os.environ["VIVI_UV"], "sync", "--frozen", "--no-dev", "--python", sys._base_executable],
-                       cwd=target / "backend", env=env, check=True, timeout=1800)
+                       cwd=target / "backend", env=env, check=True, timeout=1800,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # Windows: kein Konsolenfenster
         return target
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
