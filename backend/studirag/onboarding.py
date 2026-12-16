@@ -5,17 +5,21 @@ Ollama selbst muss sie von Hand installieren (eine App darf keine Programme inst
 
 import json
 import threading
+import time
 
 import httpx
 from fastapi import APIRouter, Depends, Request
 
 from .api import store
+from .db import connect
 from .providers import ProviderError, local_url, short
 from .settings import load
 from .storage import Store, UserError
 
 router = APIRouter(prefix="/api")
-SIZES = {"bge-m3": "1,2 GB", "qwen2.5:7b": "4,7 GB", "qwen2.5:3b": "1,9 GB", "llama3.1:8b": "4,9 GB"}
+AUTO_CHECK = 30  # Sekunden zwischen zwei Prüfungen, ob Modelle fehlen (auto_pull)
+RETRY_AFTER = 600  # nach einem Fehler (z. B. kein Internet) erst später wieder versuchen
+SIZES = {"bge-m3": "1,2 GB", "qwen3.5:9b": "6,6 GB", "qwen2.5:7b": "4,7 GB", "qwen2.5:3b": "1,9 GB", "llama3.1:8b": "4,9 GB"}
 
 
 def needed(settings: dict) -> list[tuple[str, str]]:
@@ -60,10 +64,47 @@ def pull(request: Request, s: Store = Depends(store)):
     have = installed(settings["ollama_url"])
     if have is None:
         raise UserError("Ollama läuft nicht. Bitte zuerst Ollama öffnen.")
-    missing = [model for model, _ in needed(settings) if short(model) not in have]
-    state.update(running=True, model=None, completed=0, total=0, error=None)
-    threading.Thread(target=_pull_all, args=(state, settings["ollama_url"].rstrip("/"), missing), daemon=True).start()
+    start_pull(state, settings, missing(settings, have))
     return state
+
+
+def missing(settings: dict, have: set[str]) -> list[str]:
+    """Fehlende Modelle, die sich laden lassen; Fachmodelle („felix-…“) gibt es nur lokal (training/)."""
+    return [m for m, _ in needed(settings) if short(m) not in have and not short(m).startswith("felix-")]
+
+
+def start_pull(state: dict, settings: dict, models: list[str]) -> None:
+    state.update(running=True, model=None, completed=0, total=0, error=None)
+    threading.Thread(target=_pull_all, args=(state, settings["ollama_url"].rstrip("/"), models), daemon=True).start()
+
+
+def check_and_pull(app) -> list[str]:
+    """Fehlt ein Modell und läuft Ollama, wird es geladen; gibt die gestarteten Modelle zurück."""
+    state = app.state.pull
+    if state["running"] or (state["error"] and time.time() - state.get("error_at", 0) < RETRY_AFTER):
+        return []
+    conn = connect(app.state.db_path)
+    try:
+        settings = load(conn)
+    finally:
+        conn.close()
+    try:
+        have = installed(settings["ollama_url"])
+    except ProviderError:  # blockierte, nicht lokale Adresse: zeigt remote_warning
+        return []
+    models = missing(settings, have) if have is not None else []
+    if models:
+        start_pull(state, settings, models)
+    return models
+
+
+def auto_pull(app) -> None:
+    """FEL-181: Wer in der Einrichtung „Später“ klickt oder Ollama erst danach installiert, bekam die Modelle nie
+    und die erste Frage scheiterte (i9-Test 15.12.2026). Jetzt lädt Vivi sie selbst, sobald Ollama läuft."""
+    while True:
+        check_and_pull(app)
+        if app.state.job_stop.wait(AUTO_CHECK):
+            return
 
 
 def _pull_all(state: dict, url: str, models: list[str]) -> None:
@@ -88,4 +129,4 @@ def _pull_all(state: dict, url: str, models: list[str]) -> None:
     except (httpx.HTTPError, ValueError):
         state["error"] = "Das Laden wurde unterbrochen. Ist das Internet verbunden? Bitte noch einmal versuchen."
     finally:
-        state.update(running=False, model=None)
+        state.update(running=False, model=None, error_at=time.time() if state["error"] else 0)

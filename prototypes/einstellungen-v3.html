@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Vivi · Prototyp v3: Einstellungen (FEL-182)</title>
+<style>
+  :root { --bg:#eaeaea; --surface:#f7f7f7; --card:#fff; --ink:#1e1e1e; --muted:#6b6b6b; --line:#dadada; --violet:#7845CC; --violet-d:#5f33a8; --violet-l:#f1ecf9; --mint:#00F5D4; --ok:#1f7a4d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 "Helvetica Neue", Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  button, input, select { font:inherit; }
+  button { cursor:pointer; }
+  .caps { font:11px ui-monospace, Menlo, monospace; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .muted { color:var(--muted); }
+  .pill { border:0; border-radius:999px; background:var(--violet); color:#fff; padding:7px 16px; font-weight:500; }
+  .pill:hover { background:var(--violet-d); }
+  .ghost { border:0; border-radius:3px; background:#e4e4e4; padding:6px 12px; }
+  .ghost:hover { background:var(--mint); }
+  code { font:12.5px ui-monospace, monospace; background:#ececec; padding:6px 8px; border-radius:3px; display:block; margin:6px 0; }
+
+  .switcher { position:sticky; top:0; z-index:20; display:flex; gap:8px; align-items:center; padding:10px 16px; background:var(--ink); color:#fff; }
+  .switcher b { margin-right:12px; font-weight:500; }
+  .switcher button { border:0; border-radius:3px; padding:6px 12px; background:#333; color:#ddd; }
+  .switcher button.on { background:#fff; color:var(--ink); }
+  .switcher .note { margin-left:auto; color:#aaa; font-size:13px; }
+  .view { display:none; } .view.on { display:grid; }
+
+  .app { grid-template-columns:220px 1fr; min-height:calc(100vh - 48px); }
+  .side { border-right:1px solid var(--line); padding:20px 14px; }
+  .logo { font:700 28px Georgia, serif; color:var(--violet); margin:0 0 18px 6px; } .logo i { color:var(--mint); font-style:normal; }
+  .side a { display:block; padding:7px 10px; border-bottom:1px dotted var(--line); color:inherit; text-decoration:none; }
+  .side a.on { background:var(--violet-l); color:var(--violet); font-weight:500; box-shadow:inset 2px 0 var(--violet); }
+  main { padding:36px 44px; max-width:860px; }
+  h1 { font-weight:300; font-size:32px; letter-spacing:-.04em; margin:0 0 24px; }
+
+  /* Formular-Zeilen: Beschriftung links, Steuerung rechts */
+  .group { background:var(--card); border-radius:6px; box-shadow:0 0 0 1px var(--line); margin-bottom:18px; }
+  .group > .caps { padding:12px 16px 0; }
+  .field { display:flex; align-items:center; gap:16px; padding:12px 16px; border-bottom:1px dotted var(--line); }
+  .field:last-child { border-bottom:0; }
+  .field > span:first-child { flex:1; }
+  .field small { display:block; color:var(--muted); font-size:12.5px; }
+  select, input[type=text] { border:1px solid var(--line); border-radius:3px; padding:6px 10px; background:#fff; min-width:220px; }
+  .seg { display:inline-flex; background:#e4e4e4; border-radius:4px; padding:2px; }
+  .seg button { border:0; background:none; padding:4px 12px; border-radius:3px; font-size:14px; }
+  .seg button.on { background:var(--ink); color:#fff; }
+  .toggle { width:38px; height:22px; border-radius:999px; background:#cfcfcf; border:0; position:relative; padding:0; }
+  .toggle::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+  .toggle.on { background:var(--violet); } .toggle.on::after { left:19px; }
+  details { padding:0 16px 12px; } summary { cursor:pointer; padding:12px 0 4px; color:var(--muted); font-size:14px; }
+  details .field { padding-left:0; padding-right:0; }
+
+  /* Verbindungen */
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:22px; flex-wrap:wrap; }
+  .search { width:240px; border:1px solid var(--line); border-radius:3px; padding:6px 10px; background:#fff; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:4px 12px; background:#fff; font-size:13px; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .section { margin:0 0 24px; }
+  .section > .caps { margin-bottom:10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px; }
+  .tile { background:var(--card); border-radius:6px; box-shadow:0 0 0 1px var(--line); padding:14px; display:flex; flex-direction:column; gap:12px; cursor:pointer; transition:box-shadow .15s; }
+  .tile:hover { box-shadow:0 0 0 1px var(--violet); }
+  .tile.soon { opacity:.55; cursor:default; } .tile.soon:hover { box-shadow:0 0 0 1px var(--line); }
+  .tile .top { display:flex; align-items:center; gap:10px; }
+  .tile h3 { margin:0; font-size:15px; font-weight:500; }
+  .tile .meta { font:10.5px ui-monospace, monospace; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .mark { width:34px; height:34px; border-radius:8px; display:grid; place-items:center; color:#fff; font:700 14px Arial; flex:none; }
+  .status { font:11px ui-monospace, monospace; text-transform:uppercase; letter-spacing:.06em; display:flex; align-items:center; gap:6px; color:var(--muted); }
+  .status::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .status.on { color:var(--ok); } .status.soon::before { background:transparent; border:1px solid currentColor; }
+
+  .scrim { position:fixed; inset:48px 0 0 0; background:rgba(0,0,0,.15); opacity:0; pointer-events:none; transition:opacity .2s; z-index:15; }
+  .scrim.open { opacity:1; pointer-events:auto; }
+  .drawer { position:fixed; top:48px; right:0; bottom:0; width:420px; background:var(--surface); padding:24px; transform:translateX(100%); transition:transform .2s; overflow:auto; z-index:16; }
+  .drawer.open { transform:none; box-shadow:-12px 0 30px rgba(0,0,0,.1); }
+  .drawer h2 { margin:0; font-size:20px; font-weight:400; }
+  .steps { list-style:none; padding:0; margin:20px 0; display:grid; gap:14px; }
+  .steps li { display:grid; grid-template-columns:28px 1fr; gap:10px; }
+  .dot { width:24px; height:24px; border-radius:50%; border:1px solid var(--line); display:grid; place-items:center; font:11px ui-monospace, monospace; background:#fff; }
+  .done .dot { background:var(--ok); color:#fff; border-color:var(--ok); } .now .dot { background:var(--violet); color:#fff; border-color:var(--violet); }
+  .sends { font-size:13px; color:var(--muted); border-top:1px dotted var(--line); padding-top:12px; }
+  .folders label { display:flex; gap:8px; align-items:center; padding:5px 0; }
+
+  /* Freigaben-Tabelle */
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:9px 16px; border-bottom:1px dotted var(--line); }
+  th { font:11px ui-monospace, monospace; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:400; }
+  td.sub { padding-left:36px; }
+  .cell { border:1px solid var(--line); border-radius:999px; padding:2px 10px; background:#fff; font-size:13px; }
+  .cell.on { background:var(--violet); border-color:var(--violet); color:#fff; }
+  .cell.inh { border-style:dashed; color:var(--muted); }
+
+  /* Chat */
+  .module { padding:7px 10px; border-bottom:1px dotted var(--line); display:flex; align-items:center; }
+  .module.on { background:var(--violet-l); color:var(--violet); font-weight:500; box-shadow:inset 2px 0 var(--violet); }
+  .cloud { margin-left:auto; font:10.5px ui-monospace, monospace; color:var(--violet); }
+  .msgs { background:var(--surface); border-radius:4px; box-shadow:0 0 0 1px var(--line); padding:20px; min-height:300px; }
+  .bubble { background:var(--violet); color:#fff; padding:10px 14px; border-radius:4px; width:fit-content; margin-left:auto; }
+  .composer { margin-top:14px; background:#fff; border-radius:6px; box-shadow:0 0 0 1px var(--line); padding:12px; }
+  .composer textarea { width:100%; border:0; resize:none; outline:none; min-height:40px; font:inherit; }
+  .bar { display:flex; align-items:center; gap:10px; }
+  .picker { position:relative; }
+  .picker > button { display:flex; align-items:center; gap:8px; border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 12px 4px 5px; }
+  .mini { width:20px; height:20px; border-radius:5px; display:grid; place-items:center; color:#fff; font:700 10px Arial; }
+  .menu { position:absolute; bottom:calc(100% + 8px); left:0; width:300px; background:#fff; border-radius:8px; box-shadow:0 0 0 1px var(--line), 0 12px 30px rgba(0,0,0,.14); padding:6px; display:none; z-index:5; }
+  .menu.open { display:block; } .menu .caps { padding:6px 8px 2px; }
+  .opt { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; padding:7px 8px; border-radius:5px; text-align:left; }
+  .opt:hover { background:var(--violet-l); } .opt .r { margin-left:auto; font-size:12px; color:var(--muted); }
+  .opt.dim { opacity:.5; cursor:default; } .opt.dim:hover { background:none; }
+  .consent { margin-top:12px; border-radius:6px; background:var(--violet-l); padding:14px 16px; display:none; }
+  .consent.open { display:block; }
+
+  /* Freigaben (v3b) */
+  .share-head { display:flex; align-items:center; gap:14px; margin:-8px 0 16px; }
+  .mod { border-bottom:1px dotted var(--line); }
+  .mod:last-child { border-bottom:0; }
+  .mrow, .frow { display:flex; align-items:center; gap:10px; padding:11px 16px; }
+  .frow { padding-left:46px; border-top:1px dotted var(--line); }
+  .chev { border:0; background:none; width:20px; color:var(--muted); padding:0; transition:transform .15s; }
+  .mod.open .chev { transform:rotate(90deg); }
+  .mod:not(.open) .frow { display:none; }
+  .mrow b { font-weight:500; }
+  .cnt { font:11px ui-monospace, monospace; color:var(--muted); }
+  .differs { font:10.5px ui-monospace, monospace; color:var(--violet); border:1px dotted var(--violet); border-radius:2px; padding:0 5px; }
+  .reset { border:0; background:none; color:var(--muted); font-size:12px; text-decoration:underline; padding:0; }
+  .push { margin-left:auto; }
+  .toggle.part { background:linear-gradient(90deg, var(--violet) 50%, #cfcfcf 50%); }
+</style>
+</head>
+<body>
+<div class="switcher">
+  <b>Vivi · Prototyp v3</b>
+  <button data-v="settings" class="on">Einstellungen</button>
+  <button data-v="chat">Chat</button>
+  <span class="note">Attrappe · Mistral, ChatGPT, Gemini nicht gebaut</span>
+</div>
+
+<!-- ───────── Einstellungen ───────── -->
+<section class="view app on" id="v-settings">
+  <nav class="side">
+    <div class="logo">Vivi<i>.</i></div>
+    <a href="#" data-p="allg" class="on">Allgemein</a>
+    <a href="#" data-p="modelle">Modelle</a>
+    <a href="#" data-p="verb">Verbindungen</a>
+    <a href="#" data-p="frei">Freigaben</a>
+    <a href="#" data-p="lernen">Töne</a>
+    <a href="#" data-p="daten">Datenschutz & Daten</a>
+    <a href="#" data-p="upd">Updates</a>
+  </nav>
+  <main>
+    <!-- Allgemein -->
+    <div data-page="allg">
+      <h1>Allgemein</h1>
+      <div class="group">
+        <div class="field"><span>Name</span><input type="text" placeholder="Dein Name"></div>
+        <div class="field"><span>Darstellung</span><div class="seg"><button>System</button><button class="on">Hell</button><button>Dunkel</button></div></div>
+        <div class="field"><span>Einrichtung und Rundgang</span><button class="ghost">Noch einmal zeigen</button></div>
+      </div>
+    </div>
+
+    <!-- Modelle -->
+    <div data-page="modelle" hidden>
+      <h1>Modelle</h1>
+      <div class="group"><div class="caps">Lokal</div>
+        <div class="field"><span>Chat</span><select><option>Standard-Modell · qwen3.5:9b</option><option>qwen2.5:7b</option><option>Jura-Modell</option></select></div>
+        <div class="field"><span>Karteikarten, Glossar, Abfragen</span><select><option>Standard-Modell · qwen3.5:9b</option></select></div>
+        <div class="field"><span>Schnellmodus<small>3 statt 5 Quellen, kürzere Antworten</small></span><button class="toggle" data-toggle></button></div>
+        <div class="field"><span>Status</span><span class="status on">Ollama läuft · alle Modelle da</span></div>
+      </div>
+      <div class="group"><div class="caps">Pro Modul</div>
+        <div class="field"><span>Sozialpsychologie</span><select><option>wie oben</option></select></div>
+        <div class="field"><span>Zivilrecht</span><select><option>Jura-Modell · Fach Jura</option></select></div>
+      </div>
+      <div class="group">
+        <details><summary>Erweitert</summary>
+          <div class="field"><span>Suchmodell</span><select><option>bge-m3</option></select></div>
+          <div class="field"><span>Kreativität</span><input type="text" value="0,4" style="min-width:80px"></div>
+          <div class="field"><span>Kontextlänge</span><input type="text" value="8192" style="min-width:80px"></div>
+          <div class="field"><span>Modell-Server</span><select><option>Ollama · 127.0.0.1:11434</option><option>OpenAI-kompatibel (lokal)</option></select></div>
+        </details>
+      </div>
+    </div>
+
+    <!-- Verbindungen -->
+    <div data-page="verb" hidden>
+      <h1>Verbindungen</h1>
+      <div class="toolbar">
+        <input class="search" placeholder="Suchen" id="q">
+        <button class="chip on" data-cat="alle">Alle</button><button class="chip" data-cat="ki">KI-Modelle</button><button class="chip" data-cat="suche">Suche</button><button class="chip" data-cat="audio">Aufnahmen</button>
+      </div>
+      <div class="section"><div class="caps">Verbunden</div>
+        <div class="grid" id="connected">
+          <div class="tile" data-cat="suche" data-name="internetsuche exa"><div class="top"><div class="mark" style="background:#1f1f1f">Ex</div><div><h3>Internetsuche</h3><div class="meta">Exa · USA</div></div></div><span class="status on">Verbunden</span></div>
+        </div>
+      </div>
+      <div class="section"><div class="caps">Verfügbar</div>
+        <div class="grid" id="available">
+          <div class="tile" data-cat="ki" data-name="claude anthropic" data-open><div class="top"><div class="mark" style="background:#c96442">Cl</div><div><h3>Claude</h3><div class="meta">Anthropic · USA</div></div></div><span class="status">Verbinden</span></div>
+          <div class="tile" data-cat="audio" data-name="groq aufnahmen"><div class="top"><div class="mark" style="background:#f55036">Gq</div><div><h3>Groq</h3><div class="meta">Aufnahmen · USA</div></div></div><span class="status">Verbinden</span></div>
+        </div>
+      </div>
+      <div class="section"><div class="caps">Bald</div>
+        <div class="grid">
+          <div class="tile soon" data-cat="ki" data-name="mistral"><div class="top"><div class="mark" style="background:#fa7a1e">Mi</div><div><h3>Mistral</h3><div class="meta">EU</div></div></div><span class="status soon">Bald</span></div>
+          <div class="tile soon" data-cat="ki" data-name="chatgpt openai"><div class="top"><div class="mark" style="background:#10a37f">Gp</div><div><h3>ChatGPT</h3><div class="meta">OpenAI · USA</div></div></div><span class="status soon">Bald</span></div>
+          <div class="tile soon" data-cat="ki" data-name="gemini google"><div class="top"><div class="mark" style="background:#4b7bec">Ge</div><div><h3>Gemini</h3><div class="meta">Google · USA</div></div></div><span class="status soon">Bald</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Freigaben -->
+    <div data-page="frei" hidden>
+      <h1>Freigaben</h1>
+      <div class="share-head">
+        <div class="seg" id="prov"><button class="on" data-prov="claude">Claude</button><button data-prov="mistral">Mistral</button></div>
+        <span class="muted" id="summary"></span>
+      </div>
+      <div class="group" id="sharetree"></div>
+      <p class="muted" style="font-size:13px">Eingang bleibt immer lokal.</p>
+    </div>
+
+    <!-- Lernen & Töne -->
+    <div data-page="lernen" hidden>
+      <h1>Töne</h1>
+      <div class="group">
+        <div class="field"><span>Ton bei richtigen Antworten</span><select><option>Retro</option><option>Pling</option><option>Glocke</option><option>Marimba</option><option>Aus</option></select><button class="ghost">Anhören</button></div>
+      </div>
+    </div>
+
+    <!-- Datenschutz & Daten -->
+    <div data-page="daten" hidden>
+      <h1>Datenschutz & Daten</h1>
+      <div class="group"><div class="caps">Statistik</div>
+        <div class="field"><span>Anonyme Nutzungsstatistik<small>einmal am Tag an PostHog (EU), nur Zahlen</small></span><button class="toggle on" data-toggle></button></div>
+        <details><summary>Was wird gesendet?</summary><code>app_start  {"sitzung": 12, "module": 3}<br>chat_answer  {"erstes_wort_ms": 26000, "belege": 3}</code></details>
+      </div>
+      <div class="group"><div class="caps">Deine Daten</div>
+        <div class="field"><span>Ordner</span><code style="margin:0">~/StudiRAG</code><button class="ghost">Im Finder zeigen</button></div>
+        <div class="field"><span>Suchindex</span><button class="ghost">Neu einlesen</button></div>
+      </div>
+    </div>
+
+    <!-- Updates -->
+    <div data-page="upd" hidden>
+      <h1>Updates</h1>
+      <div class="group">
+        <div class="field"><span>Version</span><span>1.0.0</span></div>
+        <div class="field"><span>Täglich nach Updates suchen</span><button class="toggle on" data-toggle></button></div>
+        <div class="field"><span id="updmsg" class="muted">Zuletzt geprüft heute, 09:12</span><button class="ghost" data-check>Jetzt suchen</button></div>
+      </div>
+    </div>
+  </main>
+
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer">
+    <div style="display:flex; gap:12px; align-items:center"><div class="mark" style="background:#c96442">Cl</div><div><h2>Claude</h2><div class="caps">Anthropic · USA · dein Abo</div></div><button class="ghost" style="margin-left:auto" data-close>Schließen</button></div>
+    <ol class="steps" id="steps">
+      <li class="now"><span class="dot">1</span><div><b>Claude Code installieren</b><code>curl -fsSL https://claude.ai/install.sh | bash</code><button class="ghost" data-step>Erledigt</button></div></li>
+      <li><span class="dot">2</span><div><b>Anmelden</b></div></li>
+      <li><span class="dot">3</span><div><b>Module freigeben</b></div></li>
+    </ol>
+    <p class="sends">Sendet: Ausschnitte aus freigegebenen Ordnern und deine Frage.</p>
+  </aside>
+</section>
+
+<!-- ───────── Chat ───────── -->
+<section class="view app" id="v-chat">
+  <nav class="side">
+    <div class="logo">Vivi<i>.</i></div>
+    <div class="caps" style="margin:0 0 6px 10px">Module</div>
+    <div class="module">Sozialpsychologie <span class="cloud">☁</span></div>
+    <div class="module on" id="stat">Statistik</div>
+    <div class="module">Entwicklungspsychologie</div>
+  </nav>
+  <main>
+    <h1>Statistik</h1>
+    <div class="msgs"><div class="bubble">Was ist der Unterschied zwischen Varianz und Standardabweichung?</div></div>
+    <div class="composer">
+      <textarea placeholder="Frage eingeben …"></textarea>
+      <div class="bar">
+        <div class="picker">
+          <button id="pick"><span class="mini" style="background:var(--violet)">V</span><span id="pickname">Standard-Modell</span> ▾</button>
+          <div class="menu" id="menu">
+            <div class="caps">Lokal</div>
+            <button class="opt" data-local><span class="mini" style="background:var(--violet)">V</span>Standard-Modell</button>
+            <div class="caps" style="margin-top:4px">Claude</div>
+            <button class="opt" data-cloud>Sonnet<span class="r" data-flag>nicht freigegeben</span></button>
+            <button class="opt" data-cloud>Opus<span class="r" data-flag>nicht freigegeben</span></button>
+            <button class="opt" data-cloud>Haiku<span class="r" data-flag>nicht freigegeben</span></button>
+            <button class="opt dim">Mistral<span class="r">bald</span></button>
+          </div>
+        </div>
+        <label class="muted" style="font-size:14px"><input type="checkbox"> Schnell</label>
+        <span style="flex:1"></span><button class="pill">Senden</button>
+      </div>
+      <div class="consent" id="consent">
+        <b>Statistik für Claude freigeben?</b>
+        <div class="folders" style="margin:8px 0">
+          <label><input type="checkbox" checked> Vorlesungsfolien</label>
+          <label><input type="checkbox" checked> Paper</label>
+          <label><input type="checkbox"> Klausuren</label>
+        </div>
+        <div style="display:flex; gap:8px"><button class="ghost" data-cancel>Abbrechen</button><button class="pill" data-ok>Freigeben</button></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<script>
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  $$('.switcher [data-v]').forEach((b) => b.onclick = () => {
+    $$('.switcher [data-v]').forEach((x) => x.classList.toggle('on', x === b));
+    $$('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + b.dataset.v));
+  });
+  $$('[data-p]').forEach((a) => a.onclick = (e) => {
+    e.preventDefault();
+    $$('[data-p]').forEach((x) => x.classList.toggle('on', x === a));
+    $$('[data-page]').forEach((p) => p.hidden = p.dataset.page !== a.dataset.p);
+  });
+  $$('[data-toggle]').forEach((t) => t.onclick = () => t.classList.toggle('on'));
+  $$('.seg').forEach((s) => s.onclick = (e) => { if (e.target.tagName === 'BUTTON') $$('button', s).forEach((b) => b.classList.toggle('on', b === e.target)); });
+  $('[data-check]').onclick = () => $('#updmsg').textContent = 'Du hast die neueste Version.';
+  // Verbindungen: Suche, Kategorien, Schublade
+  let cat = 'alle';
+  const filter = () => $$('.tile').forEach((t) => t.hidden = !((cat === 'alle' || t.dataset.cat === cat) && t.dataset.name.includes($('#q').value.toLowerCase())));
+  $('#q').oninput = filter;
+  $$('.chip[data-cat]').forEach((c) => c.onclick = () => { cat = c.dataset.cat; $$('.chip').forEach((x) => x.classList.toggle('on', x === c)); filter(); });
+  const open = (on) => { $('#drawer').classList.toggle('open', on); $('#scrim').classList.toggle('open', on); };
+  $('[data-open]').onclick = () => open(true);
+  $('[data-close]').onclick = () => open(false); $('#scrim').onclick = () => open(false);
+  const steps = $$('#steps li');
+  const next = [null, '<b>Anmelden</b><br><button class="pill" data-step style="margin-top:6px">Mit Claude anmelden</button>',
+    '<b>Module freigeben</b><div class="folders"><label><input type="checkbox" checked> Sozialpsychologie</label><label><input type="checkbox"> Statistik</label><label><input type="checkbox"> Entwicklungspsychologie</label></div><button class="pill" data-step>Fertig</button>'];
+  $('#steps').onclick = (e) => {
+    if (!e.target.matches('[data-step]')) return;
+    const i = steps.findIndex((li) => li.classList.contains('now'));
+    steps[i].className = 'done'; steps[i].querySelector('.dot').textContent = '✓'; e.target.remove();
+    if (i < 2) { steps[i + 1].className = 'now'; steps[i + 1].querySelector('div').innerHTML = next[i + 1]; return; }
+    const tile = $('[data-open]'); const st = $('.status', tile); st.className = 'status on'; st.textContent = 'Verbunden';
+    $('#connected').append(tile); open(false);
+  };
+  // Chat
+  const menu = $('#menu'); let shared = false, wanted = '';
+  $('#pick').onclick = (e) => { e.stopPropagation(); menu.classList.toggle('open'); };
+  document.addEventListener('click', () => menu.classList.remove('open'));
+  const setModel = (name, cloud) => { $('#pickname').textContent = name; const m = $('#pick .mini'); m.style.background = cloud ? '#c96442' : 'var(--violet)'; m.textContent = cloud ? 'Cl' : 'V'; };
+  $('[data-local]').onclick = () => setModel('Standard-Modell', false);
+  $$('[data-cloud]').forEach((o) => o.onclick = () => {
+    wanted = 'Claude ' + o.firstChild.textContent.trim();
+    if (shared) setModel(wanted, true); else $('#consent').classList.add('open');
+  });
+  $('[data-cancel]').onclick = () => $('#consent').classList.remove('open');
+  $('[data-ok]').onclick = () => {
+    shared = true; $('#consent').classList.remove('open'); setModel(wanted, true);
+    $('#stat').insertAdjacentHTML('beforeend', '<span class="cloud">☁</span>'); $$('[data-flag]').forEach((f) => f.remove());
+  };
+
+  // Freigaben (v3b): ein Anbieter auf einmal; Modul an/aus, Unterordner erben oder weichen ab
+  // (wie folders.freigabe: kein eigener Wert = wie Modul)
+  const modules = [
+    { name: 'Sozialpsychologie', on: { claude: true, mistral: false }, open: true,
+      folders: [{ name: 'Vorlesungsfolien', own: {} }, { name: 'Paper', own: {} }, { name: 'Klausuren', own: { claude: false } }] },
+    { name: 'Statistik', on: { claude: false, mistral: false }, folders: [{ name: 'Vorlesungsfolien', own: {} }, { name: 'Übungen', own: {} }] },
+    { name: 'Entwicklungspsychologie', on: { claude: false, mistral: false }, folders: [{ name: 'Vorlesungsfolien', own: {} }, { name: 'Notizen', own: {} }] },
+  ];
+  let prov = 'claude';
+  const eff = (m, f) => (prov in f.own ? f.own[prov] : m.on[prov]);
+  const inherit = (f) => { const { [prov]: _, ...rest } = f.own; f.own = rest; };
+  function renderShares() {
+    let seen = 0, total = 0;
+    $('#sharetree').innerHTML = modules.map((m, i) => {
+      const n = m.folders.filter((f) => eff(m, f)).length; seen += n; total += m.folders.length;
+      const state = n === 0 ? '' : n === m.folders.length ? 'on' : 'part';
+      return `<div class="mod${m.open ? ' open' : ''}">
+        <div class="mrow"><button class="chev" data-chev="${i}">▸</button><b>${m.name}</b><span class="cnt">${n}/${m.folders.length}</span>
+          <button class="toggle ${state} push" data-mod="${i}" aria-label="${m.name} freigeben"></button></div>
+        ${m.folders.map((f, j) => `<div class="frow"><span>${f.name}</span>${prov in f.own ? '<span class="differs">abweichend</span><button class="reset" data-reset="' + i + '.' + j + '">wie Modul</button>' : ''}
+          <button class="toggle ${eff(m, f) ? 'on' : ''} push" data-f="${i}.${j}" aria-label="${f.name} freigeben"></button></div>`).join('')}
+      </div>`;
+    }).join('');
+    const label = prov === 'claude' ? 'Claude' : 'Mistral';
+    $('#summary').textContent = seen ? `${label} sieht ${seen} von ${total} Ordnern` : `${label} sieht nichts`;
+  }
+  $('#sharetree').onclick = (e) => {
+    const t = e.target, idx = (k) => t.dataset[k].split('.').map(Number);
+    if (t.dataset.chev) { modules[+t.dataset.chev].open = !modules[+t.dataset.chev].open; }
+    else if (t.dataset.mod) { const m = modules[+t.dataset.mod]; m.on[prov] = !m.folders.some((f) => eff(m, f)); m.folders.forEach(inherit); }
+    else if (t.dataset.f) { const [i, j] = idx('f'), m = modules[i], f = m.folders[j], v = !eff(m, f); if (v === m.on[prov]) inherit(f); else f.own = { ...f.own, [prov]: v }; }
+    else if (t.dataset.reset) { const [i, j] = idx('reset'); inherit(modules[i].folders[j]); }
+    else return;
+    renderShares();
+  };
+  $('#prov').onclick = (e) => { if (e.target.dataset.prov) { $$('#prov button').forEach((b) => b.classList.toggle('on', b === e.target)); prov = e.target.dataset.prov; renderShares(); } };
+  renderShares();
+</script>
+</body>
+</html>

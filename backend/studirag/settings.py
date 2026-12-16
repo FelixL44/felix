@@ -1,27 +1,35 @@
 """Einstellungen (in SQLite) und ihre API: Modell-Server, Modelle, Temperatur, Kontextlänge, Verbindungstest."""
 
 import json
+import os
+import platform
+import shutil
 import sqlite3
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from . import fach
+from . import fach, updates
 from .api import store
-from .providers import Ollama, ProviderError, get_provider, local_url, short
+from .providers import ANBIETER, ClaudeCLI, Ollama, ProviderError, get_provider, local_url, short
 from .storage import Conflict, Store, UserError
-from .telemetry import feedback_question
+from .telemetry import feedback_question, system_info
 
-# shortcut: nach dem Tempotest auf dem Intel-Mac ggf. ein kleineres Modell wählen (3–4B statt 7B)
-RECOMMENDED_CHAT_MODEL = "qwen2.5:7b"  # im Test zuverlässig: Deutsch, Belege, Rückfragen, „nichts gefunden“
+# Modellvergleich FEL-160 (13.12.2026): bestes Modell bei Belegen und „nichts gefunden“ (vorher qwen2.5:7b).
+# shortcut: belegt 7,6 GB in Ollama, auf dem i9 (16 GB) noch ungemessen; passt es dort nicht, hier zurück auf qwen2.5:7b
+RECOMMENDED_CHAT_MODEL = "qwen3.5:9b"
 
 # Anzeigenamen in der Oberfläche (Ollama-Name ohne „:latest“ → Name für sie). Fachmodelle („felix-…“) sind eigene
 # Fine-Tunes, die mit „ollama create“ angelegt werden (training/); unbekannte Modelle zeigen ihren echten Namen.
 MODEL_LABELS = {
     RECOMMENDED_CHAT_MODEL: "Standard-Modell",
     "felix-jura:7b": "Jura-Modell",
+    "claude/opus": "Claude Opus", "claude/sonnet": "Claude Sonnet", "claude/haiku": "Claude Haiku",
 }
 
 
@@ -34,7 +42,8 @@ def _missing(model: str, title: str) -> dict:
     if short(model).startswith("felix-"):
         return {"title": f"{title} „{label(model)}“ fehlt", "help": "Fachmodelle werden auf diesem Rechner mit „ollama create“ "
                 "angelegt (siehe training/). Bis dahin ein anderes Modell wählen, z. B. das Standard-Modell."}
-    return {"title": f"{title} „{model}“ fehlt", "help": f"Im Programm „Terminal“ eingeben und Enter drücken: ollama pull {model}"}
+    return {"title": f"{title} „{model}“ fehlt", "help": f"Vivi lädt es von selbst, sobald Ollama läuft (Fortschritt unten links). "
+            f"Falls nicht: im Programm „Terminal“ eingeben und Enter drücken: ollama pull {model}"}
 
 DEFAULTS = {
     "provider": "ollama",  # oder "openai" (OpenAI-kompatibler Server)
@@ -43,6 +52,10 @@ DEFAULTS = {
     "openai_api_key": "",
     "groq_api_key": "",  # nur für Aufnahmen, die sie pro Datei ausdrücklich über Groq abschreiben lässt (groq.py)
     "exa_api_key": "",  # Internetsuche im Chat (exa.py)
+    "moodle_url": "",  # Moodle ihrer Uni (moodle.py)
+    "moodle_token": "",  # Moodle-App-Token, nie zurückgegeben; leer = nicht verbunden
+    "moodle_site": "",  # Name der Moodle-Seite zur Anzeige
+    "moodle_courses": {},  # Moodle-Kurs-ID (Text) → Modul-ID; nur zugeordnete Kurse werden geholt
     "chat_model": RECOMMENDED_CHAT_MODEL,
     # Karteikarten, Glossar, Abfragen: hier zählt Genauigkeit mehr als Tempo (qwen2.5:3b machte inhaltliche Fehler)
     "cards_model": RECOMMENDED_CHAT_MODEL,
@@ -62,6 +75,9 @@ DEFAULTS = {
     "feedback_pmf_asked": False,  # „Wie enttäuscht wärst du …“ schon gefragt (intern)
     "telemetry": None,  # anonyme Nutzungsstatistik: None = noch nicht gefragt, True/False = ihre Wahl (Standard aus)
     "install_id": "",  # zufällig, beim ersten Senden erzeugt (intern)
+    "auto_updates": None,  # Mac-App: beim Öffnen nach Updates suchen; None = noch nicht gefragt (updates.py)
+    "update_checked": 0.0,  # wann zuletzt im Netz nachgesehen (intern, höchstens einmal am Tag)
+    "update_manifest": None,  # zuletzt geladene, signierte latest.json (intern)
 }
 
 router = APIRouter(prefix="/api")
@@ -110,18 +126,26 @@ class SettingsIn(BaseModel):
     user_name: str | None = Field(default=None, max_length=40)
     onboarded: bool | None = None
     telemetry: bool | None = None
+    auto_updates: bool | None = None
     confirm_reindex: bool = False  # Wechsel des Embedding-Modells bewusst bestätigen
 
 
 def public(s: dict, request: Request) -> dict:
     """Für die Oberfläche: API-Schlüssel nie zurückgeben, nur ob einer gesetzt ist."""
-    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key")}
+    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key", "moodle_token", "update_manifest", "update_checked")}
     out["openai_api_key_set"] = bool(s["openai_api_key"])
     out["groq_api_key_set"] = bool(s["groq_api_key"])
     out["exa_api_key_set"] = bool(s["exa_api_key"])
+    out["moodle_connected"] = bool(s["moodle_token"])
     out["remote_warning"] = remote_warning(s)
+    out["app_version"] = updates.version(updates.ROOT)
+    out["updates_managed"] = updates.managed()  # nur die Mac-App kann Updates einspielen
+    out["update_failed"] = bool(os.environ.get("VIVI_UPDATE_FAILED"))
+    # Intel-Mac und Windows: Ollama rechnet nur mit dem Prozessor, die Einrichtung fragt „gründlich oder schnell“ (FEL-186)
+    out["slow_machine"] = not (sys.platform == "darwin" and platform.machine() == "arm64")  # Starter hat nach einem Fehlstart zurückgewechselt
     out["data_dir"] = str(request.app.state.modules_dir.parent)
     out["model_labels"] = MODEL_LABELS
+    out["anbieter"] = ANBIETER  # für die Ordnerfreigabe
     out["faecher"] = fach.available()
     out["fach_modelle"] = {f: fach.model(f, s) for f in out["faecher"]}  # installiertes Fachmodell oder None
     return out
@@ -236,3 +260,57 @@ def feedback_prompt(body: PromptIn, s: Store = Depends(store)):
             "feedback_pmf_asked": current["feedback_pmf_asked"] or question == "enttaeuscht",
         })  # fmt: skip
     return {"question": question}
+
+
+@router.get("/connections")
+def connections(s: Store = Depends(store)):
+    """Status der Verbindungen (Einstellungen → Verbindungen); Schlüssel werden nie zurückgegeben."""
+    cfg, claude = load(s.conn), ClaudeCLI()
+    return {
+        "claude": {"installed": bool(claude.exe), "logged_in": claude.logged_in()},
+        "exa": bool(cfg["exa_api_key"]),
+        "groq": bool(cfg["groq_api_key"]),
+        "moodle": bool(cfg["moodle_token"]),
+    }
+
+
+@router.post("/connections/claude/login")
+def claude_login():
+    """Öffnet das Terminal mit „claude auth login“ (Anmeldung mit ihrem Abo im Browser). Fester Befehl, kein Text von außen."""
+    exe = shutil.which("claude")
+    if not exe:
+        raise UserError("Claude Code ist noch nicht installiert.")
+    if sys.platform != "darwin" or any(c in exe for c in "'\"\\"):
+        raise UserError("Bitte im Terminal eingeben: claude auth login")
+    script = f"tell application \"Terminal\" to do script \"'{exe}' auth login\""
+    subprocess.run(["osascript", "-e", script, "-e", 'tell application "Terminal" to activate'], timeout=10, check=False)
+    return {"ok": True}
+
+
+# Mac-App und Vivi..app schreiben nach ~/Library/Logs, der Windows-Installer nach %LOCALAPPDATA%\Vivi (macos/launcher.py)
+LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Vivi/Vivi.log" if sys.platform == "win32" else Path.home() / "Library/Logs/Vivi.log"
+LOG_TAIL = 64 * 1024  # Bytes vom Ende des Protokolls
+
+
+@router.get("/report")
+def report(request: Request, s: Store = Depends(store)):
+    """„Problem melden“ (FEL-126): Systeminfo, Modelle, Zustand und das Ende des Protokolls als Text. Vivi verschickt
+    nichts; sie sieht den Text vorher und kann ihn kürzen. Das Protokoll enthält Datei- und Ordnernamen."""
+    cfg, info = load(s.conn), system_info()
+    counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
+    lines = [
+        f"Vivi {info['version']} · {info['os']} {info['os_version']} · {info['arch']} · {info['ram_gb']} GB RAM",
+        f"Modelle: Chat {cfg['chat_model']} · Lernen {cfg['cards_model']} · Suche {cfg['embed_model']} · Server {cfg['provider']}",
+        f"Schnellmodus: {'an' if cfg['fast_mode'] else 'aus'} · Dateien: {counts or 'keine'}",
+        f"Hinweis der App: {request.app.state.indexer.problem or 'keiner'}",
+        "",
+    ]
+    if LOG.exists():
+        start = max(0, LOG.stat().st_size - LOG_TAIL)
+        with LOG.open("rb") as f:
+            f.seek(start)
+            tail = f.read().decode("utf8", "replace").splitlines()[1 if start else 0:]  # abgeschnittene erste Zeile weglassen
+        lines += ["--- Protokoll (Ende) ---", *tail]
+    else:
+        lines.append("(kein Protokoll gefunden)")
+    return {"text": "\n".join(lines).replace(str(Path.home()), "~")}

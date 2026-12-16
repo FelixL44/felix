@@ -123,7 +123,7 @@ def test_fine_tuned_models_get_a_name_and_no_pull_hint(client):
     from studirag.telemetry import error_code
 
     assert client.get("/api/settings").json()["model_labels"]["felix-jura:7b"] == "Jura-Modell"
-    assert settings.label("qwen2.5:7b") == "Standard-Modell" and settings.label("llama3.1:8b") == "llama3.1:8b"
+    assert settings.label(settings.RECOMMENDED_CHAT_MODEL) == "Standard-Modell" and settings.label("llama3.1:8b") == "llama3.1:8b"
     hint = settings._missing("felix-jura:7b", "Das Chat-Modell")
     assert hint["title"] == "Das Chat-Modell „Jura-Modell“ fehlt" and "ollama pull" not in hint["help"]
     assert "ollama pull qwen2.5:7b" in settings._missing("qwen2.5:7b", "Das Chat-Modell")["help"]
@@ -203,3 +203,18 @@ def test_real_models_answer_in_the_card_schema():
     ]
     card = provider.complete_json(CHAT_MODEL, messages, SCHEMA)["karten"][0]
     assert card["frage"] and card["antwort"] and card["abschnitt"] == 1
+
+
+def test_problem_report_shows_system_and_log_with_home_shortened(client, tmp_path, monkeypatch):
+    """FEL-126: Text zum Weitergeben; Vivi verschickt nichts, der Benutzerordner wird zu „~“."""
+    from pathlib import Path
+
+    log = tmp_path / "Vivi.log"
+    log.write_text("erste\n" + f"Fehler beim Einlesen von {Path.home()}/StudiRAG/Modul/skript.pdf\n", encoding="utf8")
+    monkeypatch.setattr(settings, "LOG", log)
+    text = client.get("/api/report").json()["text"]
+    assert text.startswith("Vivi ") and "Modelle: Chat" in text and "\nerste\n" in text
+    assert "~/StudiRAG/Modul/skript.pdf" in text and str(Path.home()) not in text
+    monkeypatch.setattr(settings, "LOG", tmp_path / "fehlt.log")
+    assert "(kein Protokoll gefunden)" in client.get("/api/report").json()["text"]
+    assert isinstance(client.get("/api/settings").json()["slow_machine"], bool)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, byName, filesFromDrop, modelLabel, quoteOf, roughly, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
+import { api, byName, filesFromDrop, quoteOf, roughly, send, track, uploadAll, type CardSource, type FileItem, type Settings, type Status, type Tree, type Upload } from './api'
 import { Cards } from './Cards'
 import { Chat } from './Chat'
 import { useDialog } from './Dialog'
@@ -13,8 +13,9 @@ import { Onboarding, type Stage } from './Onboarding'
 import { Quiz } from './Quiz'
 import { setSound } from './reward'
 import { Search } from './Search'
-import { SettingsPage } from './Settings'
+import { SettingsPage, type SettingsSection } from './Settings'
 import { Viewer } from './Viewer'
+import { UpdateBanner } from './Updates'
 import { Icon } from './Icon'
 
 export type View = 'files' | 'chat' | 'learn' | 'settings' | 'search' | 'inbox' | 'notebooks'
@@ -41,6 +42,7 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [view, setView] = useState<View>('files')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('allgemein')
   const [learnTab, setLearnTab] = useState<LearnTab>('cards')
   const [quizChoice, setQuizChoice] = useState(true) // Multiple Choice: auf älteren Laptops eine Minute schneller je Frage
   const [query, setQuery] = useState('')
@@ -66,6 +68,7 @@ export default function App() {
         setSettings(s)
         if (!s.onboarded) setOnboarding('hello') // erster Start: Vivi stellt sich vor
         else if (s.telemetry === null) setOnboarding('consent') // nach einem Update: einmal nach der Statistik fragen
+        else if (s.updates_managed && s.auto_updates === null) setOnboarding('updates') // erste Mac-App nach ZIP: einmal fragen
         else askFeedback('start')
       })
       .catch((e) => setError(e.message))
@@ -125,11 +128,6 @@ export default function App() {
 
   const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox).sort(byName)
   const fachOf = (id: number | null) => { const f = modules.find((m) => m.id === id)?.fach; return f ? settings?.faecher[f] ?? undefined : undefined }
-  // wie chat._chat_model: eigenes Modell des Moduls, sonst installiertes Fachmodell, sonst Standard
-  const modelOf = (id: number | null) => {
-    const m = modules.find((x) => x.id === id)
-    return settings ? modelLabel(settings, m?.chat_model ?? (m?.fach && settings.fach_modelle[m.fach]) ?? settings.chat_model) : undefined
-  }
   const inboxCount = tree.files.filter((f) => f.folder_id === tree.inbox).length
   const fileModule = modules.find((m) => m.id === moduleId) ?? modules[0]
 
@@ -348,6 +346,7 @@ export default function App() {
             </span>
           </div>
         )}
+        {status?.pull?.running && <ModelDownload pull={status.pull} />}
         <p role="status" className="smallcaps px-5 py-3 text-gray-600">
           {working > (transcribing ? 1 : 0)
             ? `Lese Dateien ein … noch ${working - (transcribing ? 1 : 0)}`
@@ -362,6 +361,7 @@ export default function App() {
       </aside>
 
       <main className={`flex min-w-0 flex-1 flex-col p-8 ${view === 'chat' || view === 'notebooks' ? 'overflow-hidden' : 'overflow-auto'}`}>
+        {settings && !onboarding && <UpdateBanner settings={settings} busy={answering || !!writing || !!status?.transcribing} />}
         {settings?.remote_warning && (
           <div role="alert" className="mb-4 flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
             <Icon name="warning" className="mt-0.5" /> {settings.remote_warning}
@@ -397,7 +397,7 @@ export default function App() {
         <div className="min-h-0 flex-1">
           {view === 'notebooks' && (fileModule ? <Notebooks key={fileModule.id} tree={tree} module={fileModule} name={name}
             reloadTree={load} openFile={(file) => setViewing({ file })} openSource={(s) => openSource(s, 'chat', s.n)} openNote={openNote}
-            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} web={web} onBusy={setAnswering} canRate={settings?.telemetry === true} model={modelOf(fileModule.id)} />
+            fastMode={settings?.fast_mode ?? false} setFastMode={setFastMode} web={web} onBusy={setAnswering} canRate={settings?.telemetry === true} modelLabels={settings?.model_labels} />
             : <p className="mt-24 text-center text-gray-600">Lege zuerst links ein Modul an. Darin kannst du Notebooks für deine Themen erstellen.</p>)}
           {view === 'files' &&
             (fileModule ? (
@@ -416,6 +416,7 @@ export default function App() {
                 }}
                 openNotes={(file, slides, slideFiles) => setWriting({ file, slides, slideFiles })}
                 groqReady={settings?.groq_api_key_set ?? false}
+                moodle={!!settings?.moodle_connected && Object.values(settings.moodle_courses ?? {}).includes(fileModule.id)}
               />
             ) : (
               <div className="mx-auto mt-24 max-w-md text-center text-gray-600">
@@ -435,9 +436,11 @@ export default function App() {
               web={web}
               openSource={(s) => openSource(s, 'chat', s.n)}
               onNoteCreated={openNote}
+              reloadTree={load}
+              openConnections={() => { setSettingsSection('verbindungen'); setView('settings') }}
               onBusy={setAnswering}
               canRate={settings?.telemetry === true}
-              model={modelOf(moduleId)}
+              modelLabels={settings?.model_labels}
               fach={fachOf(moduleId)}
             />
           )}
@@ -472,7 +475,7 @@ export default function App() {
           )}
           {view === 'inbox' && <Inbox tree={tree} run={run} upload={toInbox} openFile={(file) => setViewing({ file })} />}
           {view === 'search' && <Search key={query} query={query} openSource={(s, position) => openSource(s, 'suche', position)} />}
-          {view === 'settings' && settings && <SettingsPage tree={tree} settings={settings} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
+          {view === 'settings' && settings && <SettingsPage section={settingsSection} setSection={setSettingsSection} tree={tree} settings={settings} busy={answering || !!writing || !!status?.transcribing} onSaved={setSettings} reloadTree={load} onTour={() => setOnboarding('setup')} />}
         </div>
       </main>
 
@@ -505,6 +508,23 @@ export default function App() {
         />
       )}
       {dialog}
+    </div>
+  )
+}
+
+/** Fehlende Modelle lädt Vivi von selbst, sobald Ollama läuft (onboarding.auto_pull, FEL-181). */
+function ModelDownload({ pull }: { pull: NonNullable<Status['pull']> }) {
+  const share = pull.total ? pull.completed / pull.total : 0
+  return (
+    <div className="smallcaps px-5 pt-3 text-gray-600" role="status">
+      <span className="block truncate" title={pull.model ?? ''}>
+        Lade {pull.model ?? 'Modell'}
+      </span>
+      <span className="block">{pull.total ? `${Math.round(share * 100)} % von ${(pull.total / 1e9).toFixed(1).replace('.', ',')} GB` : 'starte …'}</span>
+      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Modell laden"
+        aria-valuenow={Math.round(share * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <span className="block h-full rounded-full bg-blue-600 transition-all" style={{ width: `${share * 100}%` }} />
+      </span>
     </div>
   )
 }

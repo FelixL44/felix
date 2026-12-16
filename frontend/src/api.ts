@@ -1,13 +1,14 @@
 import type { Sound } from './reward'
 
-export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null; fach: string | null }
+export type Folder = { id: number; parent_id: number | null; name: string; chat_model: string | null; fach: string | null
+  freigabe: string[] | null } // Cloud-Anbieter, die Ausschnitte bekommen dürfen; null = wie Elternordner (Modul: nur lokal)
 export type FileStatus = 'pending' | 'processing' | 'done' | 'error' | 'unsupported'
 export type FileItem = { id: number; folder_id: number; name: string; size: number; status: FileStatus; error: string | null; transcribe_with?: 'groq' | null }
 export type Tree = { inbox: number | null; folders: Folder[]; files: FileItem[] } // inbox: Ordner „Eingang“, kein Modul
 export type Kind = 'folder' | 'file'
 export type Upload = { file: File; path: string }
 export type Transcribing = { file_id: number; name: string; anteil: number; rest_s: number | null; groq?: boolean; wartet_s?: number | null }
-export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null; transcribing?: Transcribing | null }
+export type Status = { counts: Partial<Record<FileStatus, number>>; problem: string | null; transcribing?: Transcribing | null; pull?: SetupStatus['pull'] }
 
 /** Vorlesungsaufnahmen (wie storage.MEDIA); ihre „Seite“ ist Minute + 1 */
 export const isMedia = (name: string) => /\.(mp3|m4a|wav|aac|ogg|opus|flac|mp4|m4v|mov|webm|mkv)$/i.test(name)
@@ -31,6 +32,10 @@ export type Settings = {
   openai_api_key_set: boolean
   groq_api_key_set: boolean
   exa_api_key_set: boolean
+  moodle_connected: boolean
+  moodle_url: string
+  moodle_site: string
+  moodle_courses: Record<string, number> // Moodle-Kurs-ID → Modul-ID
   chat_model: string
   cards_model: string
   embed_model: string
@@ -43,9 +48,15 @@ export type Settings = {
   user_name: string
   onboarded: boolean
   telemetry: boolean | null // anonyme Nutzungsstatistik; null = noch nicht gefragt
+  auto_updates: boolean | null // Mac-App: beim Öffnen nach Updates suchen; null = noch nicht gefragt
+  app_version: string
+  updates_managed: boolean // über die Mac-App gestartet: nur dann gibt es Updates
+  update_failed: boolean // neue Version startete nicht, der Starter hat zurückgewechselt
+  slow_machine: boolean // Intel-Mac/Windows: Einrichtung fragt „gründlich oder schnell“
   remote_warning: string | null
   data_dir: string
   model_labels: Record<string, string> // Ollama-Name → Anzeigename („Jura-Modell“)
+  anbieter: Record<string, string> // Cloud-Anbieter für die Ordnerfreigabe: {anthropic: 'Claude (Anthropic, USA)'}
   faecher: Record<string, string> // installierte Fachpakete: {jura: 'Jura'}
   fach_modelle: Record<string, string | null> // installiertes Fachmodell je Fach (sonst null → Standard)
 }
@@ -54,8 +65,30 @@ export type Source = { n: number; file_id: number; file: string; module: string;
   url?: string } // Internetsuche: nur n, label, text, url
 /** Schalter „Internetsuche“ im Chat; fehlt, solange kein Exa-Schlüssel gespeichert ist. */
 export type WebSearch = { on: boolean; set: (on: boolean) => void }
-export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; error?: string }
-export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; title: string; created_at: string }
+export type ChatCoverage = { shared: number; total: number; unit: string; partial: boolean; hint: string | null }
+export type ChatModel = {
+  model: string
+  label: string
+  anbieter: string | null
+  anbieter_label: string | null
+  default: boolean
+  coverage: ChatCoverage | null
+  connected: boolean // Cloud: CLI angemeldet (lokal immer true)
+  allowed: boolean // Cloud: verbunden und im Bereich etwas freigegeben
+}
+/** Wirksame Freigabe eines Ordners: die nächste ausdrückliche Einstellung nach oben (wie Store.shared_file_ids). */
+export function effectiveShare(folders: Folder[], f: Folder): string[] {
+  const byId = new Map(folders.map((x) => [x.id, x]))
+  for (let x: Folder | undefined = f; x; x = x.parent_id === null ? undefined : byId.get(x.parent_id)) if (x.freigabe !== null) return x.freigabe
+  return []
+}
+/** Alle Unterordner (beliebig tief), oberste zuerst. */
+export function descendants(folders: Folder[], id: number): Folder[] {
+  const kids = folders.filter((f) => f.parent_id === id).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  return kids.flatMap((k) => [k, ...descendants(folders, k.id)])
+}
+export type Message = { id?: number | null; role: 'user' | 'assistant'; content: string; sources?: Source[] | null; model?: string | null; error?: string }
+export type ChatRow = { id: number; module_id: number | null; folder_id: number | null; file_ids: number[] | null; notebook_id: number | null; model: string | null; title: string; created_at: string }
 export type Notebook = {
   id: number; module_id: number; name: string; description: string; archived: boolean; created_at: string
   source_count?: number; note_count?: number
@@ -105,10 +138,10 @@ export type Job = {
   note_name: string | null
 }
 export type ChatEvent =
-  | { type: 'sources'; sources: Source[] }
+  | { type: 'sources'; sources: Source[]; model?: string | null }
   | { type: 'token'; text: string }
   | { type: 'restart' } // Antwort war unbrauchbar (fremde Schrift), Vivi fängt neu an
-  | { type: 'done'; message_id: number | null }
+  | { type: 'done'; message_id: number | null; model?: string | null }
   | { type: 'error'; detail: string }
 
 // Der Header beweist dem Backend, dass die Anfrage von der App kommt (CSRF-Schutz)
@@ -167,12 +200,12 @@ export function chatNoteText(title: string, question: string, message: Message):
 }
 
 /** Antwort im Chat als Strom von Ereignissen (eine JSON-Zeile je Ereignis). */
-export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void) {
+export async function streamChat(chatId: number, content: string, onEvent: (e: ChatEvent) => void, model?: string) {
   await sessionReady
   const res = await fetch(`${apiRoot}/chats/${chatId}/messages`, {
     method: 'POST',
     headers: { ...HEADERS, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify(model ? { content, model } : { content }),
   })
   if (!res.ok || !res.body) throw await errorOf(res)
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -259,4 +292,18 @@ export function folderPaths(folders: Folder[]) {
   const byId = new Map(folders.map((f) => [f.id, f]))
   const path = (f: Folder): string => (f.parent_id ? `${path(byId.get(f.parent_id)!)} / ${f.name}` : f.name)
   return new Map(folders.map((f) => [f.id, path(f)]))
+}
+
+/** In die Zwischenablage; ältere WebKit-Fenster (pywebview) ohne Zwischenablage-API über ein verstecktes Textfeld. */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.append(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
 }

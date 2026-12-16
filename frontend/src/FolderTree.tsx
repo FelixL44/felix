@@ -14,6 +14,8 @@ export type Actions = {
   summarize: (f: FileItem) => void
   write: (f: FileItem) => void
   newFolder: (parent: Folder) => void
+  claude: (f: Folder) => void // für Claude freigeben bzw. aufheben (FEL-185)
+  claudeShared: (f: Folder) => boolean
   rename: (kind: Kind, item: Folder | FileItem) => void
   move: (kind: Kind, item: Folder | FileItem) => void
   remove: (kind: Kind, item: Folder | FileItem) => void
@@ -91,10 +93,12 @@ function FolderRow({ folder, depth, ...p }: TreeProps & { folder: Folder; depth:
           </span>
           <Icon name={isOpen ? 'folderOpen' : 'folder'} />
           <span className="truncate">{folder.name}</span>
+          {p.actions.claudeShared(folder) && <span className="smallcaps shrink-0 text-blue-700" title="Für Claude freigegeben">Claude</span>}
         </button>
         <RowActions>
           <RowButton onClick={() => p.actions.newFolder(folder)}>Neuer Ordner</RowButton>
           <RowButton onClick={() => p.actions.rename('folder', folder)}>Umbenennen</RowButton>
+          <RowButton onClick={() => p.actions.claude(folder)}>{p.actions.claudeShared(folder) ? 'Claude-Freigabe aufheben' : 'Für Claude freigeben'}</RowButton>
           <RowButton onClick={() => p.actions.move('folder', folder)}>Verschieben</RowButton>
           <RowButton onClick={() => p.actions.remove('folder', folder)}>Löschen</RowButton>
         </RowActions>

@@ -15,8 +15,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import cards, chat, glossary, jobs, notebooks, onboarding, quiz, settings, summaries, youtube
-from . import session
+from . import cards, chat, glossary, jobs, moodle, notebooks, onboarding, quiz, settings, summaries, youtube
+from . import session, updates
 from .api import router
 from .db import connect, migrate
 from .indexing import Indexer, setup_models
@@ -81,6 +81,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         app.state.sender = Sender(app.state.db_path)
         if start_worker:
             indexer.start()
+            threading.Thread(target=onboarding.auto_pull, args=(app,), daemon=True).start()  # fehlende Modelle laden
             app.state.sender.start()  # sendet nur mit Zustimmung
         session_path = session.session_file(data_dir, PORT)
         session.publish(session_path, app.state.session_token)
@@ -98,6 +99,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         app.state.track.end_session()
 
     app = FastAPI(title="Vivi.", lifespan=lifespan)
+    app.state.update_target = None  # vorbereiteter Versionsordner (updates.install); beim Beenden an den Starter
     app.state.session_token = session.new_secret()
     scope = session.new_secret()
     browser_cookie = session.new_secret()
@@ -190,6 +192,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
         """Neuer Einmal-Code für einen zweiten Start; die Middleware verlangt dafür das Sitzungs-Token."""
         return {"code": issue_launch()}
 
+    app.include_router(updates.router)
     app.include_router(router)
     app.include_router(settings.router)
     app.include_router(chat.router)
@@ -199,6 +202,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     app.include_router(summaries.router)
     app.include_router(notebooks.router)
     app.include_router(youtube.router)
+    app.include_router(moodle.router)
     app.include_router(quiz.router)
     app.include_router(onboarding.router)
     if FRONTEND_DIST.exists():
@@ -211,6 +215,7 @@ def run() -> None:
     parser.add_argument("--window", action="store_true", help="im eigenen App-Fenster statt im Browser öffnen")
     parser.add_argument("--no-open", action="store_true", help="weder Browser noch Fenster öffnen")
     parser.add_argument("--setup", action="store_true", help="einmalig Modelle herunterladen (braucht Internet)")
+    parser.add_argument("--reopen", action="store_true", help=argparse.SUPPRESS)  # Starter: nur ein Fenster der laufenden Vivi
     args = parser.parse_args()
     if args.setup:
         setup_models()
@@ -225,10 +230,22 @@ def run() -> None:
         elif not args.no_open:
             webbrowser.open(url)
         return
+    if args.reopen:  # keine Vivi gefunden (z. B. gerade beendet): nichts tun statt eine zweite zu starten
+        return
 
     app = create_app()
     url += "#felix=" + app.state.issue_launch()
     server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, access_log=False))
+
+    def restart_update():
+        """Update vorbereitet: Fenster schließen, Server beenden; danach meldet run() dem Starter den Ordner."""
+        if args.window:
+            import webview
+            for window in list(webview.windows):
+                window.destroy()
+        server.should_exit = True
+
+    app.state.restart_update = restart_update
     listener = server.config.bind_socket()
     # Warten über ein Event statt thread.join(): ein von Ctrl+C unterbrochenes join() markiert in Python 3.12
     # den noch laufenden Thread als beendet, dann stürbe der Server ohne Herunterfahren
@@ -246,6 +263,8 @@ def run() -> None:
         time.sleep(0.05)
     if not server.started:
         raise SystemExit(f"Vivi konnte nicht starten: Ein anderes Programm benutzt Port {PORT}.")
+    if not args.window and (ready := os.environ.get("VIVI_UPDATE_READY")):
+        Path(ready).touch()  # Starter: die neue Version läuft
     try:
         if args.window:
             _open_window(url)  # blockiert, bis das Fenster geschlossen wird
@@ -258,6 +277,10 @@ def run() -> None:
         pass
     # Sauber herunterfahren: beendet auch einen laufenden Docling-Kindprozess (sonst bliebe die App unsichtbar aktiv)
     server.should_exit = True
+    if app.state.update_target:  # Starter (macos/launcher.py) wechselt zur neuen Version
+        stopped.wait()
+        Path(os.environ["VIVI_UPDATE_REQUEST"]).write_text(app.state.update_target.name, encoding="utf8")
+        raise SystemExit(42)
     stopped.wait(15)
 
 
@@ -286,6 +309,8 @@ def _open_window(url: str) -> None:
         except Exception:
             pass
     webview.settings["ALLOW_DOWNLOADS"] = True
-    webview.create_window("Vivi.", url, width=1280, height=840, min_size=(900, 600))
+    window = webview.create_window("Vivi.", url, width=1280, height=840, min_size=(900, 600))
+    if ready := os.environ.get("VIVI_UPDATE_READY"):  # Starter: die neue Version ist wirklich sichtbar
+        window.events.loaded += lambda: Path(ready).touch()
     # Windows (WinForms) braucht eine .ico-Datei, mit dem PNG stürzt das Fenster ab; icon.ico ist per Pillow aus icon.png erzeugt
     webview.start(icon=str(Path(__file__).with_name("icon.ico" if sys.platform == "win32" else "icon.png")))

@@ -5,6 +5,7 @@ nicht mit), zerlegt sie in Chunks, Ollama berechnet Embeddings, LanceDB speicher
 Die Warteschlange ist die Spalte files.status, sie überlebt also Neustarts.
 """
 
+import importlib.util
 import json
 import logging
 import multiprocessing
@@ -73,10 +74,16 @@ def _load_tools():
         # shortcut: anderswo RapidOCR, das Umlaute schlechter erkennt; für Windows ggf. EasyOCR (de/en) nachrüsten
         ocr = OcrMacOptions(lang=["de-DE", "en-US"]) if sys.platform == "darwin" else RapidOcrOptions()
         options = PdfPipelineOptions(artifacts_path=models_dir(), ocr_options=ocr, document_timeout=1800)
+        # Intel-Mac: ohne docling-parse (pyproject, override-dependencies) liest Docling PDFs mit pypdfium2
+        backend = {}
+        if importlib.util.find_spec("docling_parse") is None:
+            from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
+            backend = {"backend": PyPdfiumDocumentBackend}
         converter = DocumentConverter(
             format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=options),
-                InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
+                InputFormat.PDF: PdfFormatOption(pipeline_options=options, **backend),
+                InputFormat.IMAGE: ImageFormatOption(pipeline_options=options, **backend),
             }
         )
         try:

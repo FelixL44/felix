@@ -1,6 +1,6 @@
 [project]
 name = "studirag"
-version = "0.1.0"
+version = "1.0.1"
 description = "Lokaler Studienassistent"
 requires-python = "==3.12.*"
 dependencies = [
@@ -24,6 +24,9 @@ dependencies = [
     "youtube-transcript-api>=1.2.4,<2",
     "faster-whisper>=1.2.1,<2",
     "av>=11,<16",
+    # Updates der Mac-App: Ed25519-Signatur prüfen (updates.py). Ab 49 gibt es keine Wheels für Intel-Macs mehr.
+    "cryptography==50.0.2 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "cryptography==48.0.1 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
 
 [project.scripts]
@@ -46,6 +49,11 @@ dev = [
 
 [tool.uv]
 # Die Lock-Datei muss auf allen Zielrechnern installierbar sein, auch auf dem Intel-Mac der Schwester
+override-dependencies = [
+    # Intel-Mac: docling-parse gibt es ab Version 5 nur als Quellcode (Kompilieren bräuchte Xcode und cmake).
+    # Dort fällt es weg, Docling liest PDFs mit pypdfium2 (indexing._load_tools).
+    "docling-parse>=7.22.2 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+]
 required-environments = [
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
     "sys_platform == 'darwin' and platform_machine == 'x86_64'",

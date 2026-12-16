@@ -93,7 +93,7 @@ def test_only_feedback_text_is_free():
     assert clean("feedback", {"frage": "genervt", "text": "  Das Laden dauert  "}) == {"frage": "genervt", "text": "Das Laden dauert"}
 
 
-def test_felix_asks_at_most_weekly_after_a_round_or_from_the_third_session():
+def test_vivi_asks_at_most_weekly_after_a_round_or_from_the_third_session():
     first = 1_800_000_000.0  # Unix-Zeit, Herbst 2027
     s = {"feedback_last": 0.0, "feedback_count": 0, "feedback_pmf_asked": False, "first_start": first, "sessions": 2}
     now = first + 3600

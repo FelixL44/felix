@@ -157,6 +157,19 @@ MIGRATIONS = [
     """
     ALTER TABLE files ADD COLUMN transcribe_with TEXT;  -- 'groq': Aufnahme auf ihren ausdrücklichen Wunsch über Groq abschreiben
     """,
+    """
+    -- JSON-Liste von Anbietern (providers.ANBIETER), die Ausschnitte bekommen dürfen.
+    -- NULL = erbt vom Elternordner (Modul: nur lokal), [] = ausdrücklich nur lokal. Nächste Einstellung gewinnt.
+    ALTER TABLE folders ADD COLUMN freigabe TEXT;
+    """,
+    """
+    ALTER TABLE chats ADD COLUMN model TEXT;  -- letzte Modellwahl im Chat; NULL = Standard des Bereichs
+    ALTER TABLE messages ADD COLUMN model TEXT;  -- Modell, das die Antwort geschrieben hat
+    """,
+    """
+    -- Von Moodle schon geholte Dateien (moodle.file_key): auch gelöschte holt „Neu aus Moodle“ nicht wieder
+    CREATE TABLE moodle_files (url TEXT PRIMARY KEY, fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    """,
 ]
 
 

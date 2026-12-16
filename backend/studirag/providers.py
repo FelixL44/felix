@@ -6,8 +6,14 @@ Rechner nie verlassen.
 """
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import threading
 from collections.abc import Iterator
+from pathlib import Path
 
 import httpx
 
@@ -19,6 +25,11 @@ TIMEOUT = httpx.Timeout(600, connect=5)  # Intel-Mac: Laden + Lesen des Prompts 
 FOREIGN_SCRIPT = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 SLOW_TIMEOUT = httpx.Timeout(1800, connect=5)  # Antworten ohne Streaming (Karteikarten) kommen erst ganz am Ende
 EMBEDDING_FAMILIES = {"bert", "nomic-bert", "xlm-roberta"}  # gehören nicht ins Chat-Modell-Dropdown
+# Cloud-Anbieter, denen sie Ordner freigeben kann (folders.freigabe). Pro Anbieter statt pro Modell, weil die Ausschnitte
+# an die Firma gehen; der Serverstandort steht im Namen, damit sie danach entscheiden kann (z. B. EU ja, USA nein).
+ANBIETER = {"anthropic": "Claude (Anthropic, USA)", "mistral": "Mistral (EU)"}
+# Cloud-Modelle: Vivi-Name → (Anbieter, Modellname der CLI). Fester Präfix, damit kein Ollama-Name verwechselt wird.
+CLOUD_MODELS = {"claude/opus": ("anthropic", "opus"), "claude/sonnet": ("anthropic", "sonnet"), "claude/haiku": ("anthropic", "haiku")}
 CLOUD = ("Dieses Modell läuft in der Ollama-Cloud, nicht auf diesem Rechner: Ollama würde deine Unterlagen an ollama.com "
          "schicken. Vivi nutzt nur lokale Modelle. Bitte in den Einstellungen ein lokales Modell wählen.")
 
@@ -29,6 +40,11 @@ def is_cloud(name: str, info: dict) -> bool:
     Erkennbar an remote_host/remote_model (in /api/tags und /api/show), zur Sicherheit auch am Namen („…-cloud“).
     """
     return bool(info.get("remote_host") or info.get("remote_model")) or short(name).lower().endswith(("-cloud", ":cloud"))
+
+
+def cloud_anbieter(model: str | None) -> str | None:
+    """Cloud-Anbieter eines CLI-Modells (z. B. „anthropic“), oder None für lokale Modelle."""
+    return CLOUD_MODELS[model][0] if model in CLOUD_MODELS else None
 INCOMPLETE_REPLY = "Die Antwort wurde nicht vollständig übertragen. Bitte noch einmal versuchen."
 EMPTY_REPLY = "Das Modell hat keine Antwort geliefert. Bitte noch einmal versuchen."
 
@@ -63,7 +79,8 @@ def not_installed(model: str) -> str:
     """„nicht installiert“ muss drinbleiben: daran erkennt telemetry.error_code den Fall."""
     if short(model).startswith("felix-"):  # Fachmodelle gibt es nicht zum Herunterladen (training/)
         return f"Das Fachmodell „{model}“ ist in Ollama nicht installiert. Es wird mit „ollama create“ angelegt (siehe training/)."
-    return f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Im Terminal: ollama pull {model}"
+    return (f"Das Chat-Modell „{model}“ ist in Ollama nicht installiert. Vivi lädt es von selbst, sobald Ollama läuft; "
+            f"den Fortschritt siehst du unten links. Falls nicht, im Terminal: ollama pull {model}")
 
 
 def _ollama_post(url: str, *, json: dict, timeout, trust_env=False, follow_redirects=False):
@@ -83,7 +100,7 @@ def ollama_embed(texts: list[str], url: str, model: str) -> list[list[float]]:
     except httpx.TransportError:
         raise EmbedderUnavailable("Ollama ist nicht erreichbar oder die Verbindung konnte nicht bestätigt werden. Bitte die Ollama-App starten.") from None
     if r.status_code == 404:
-        raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Im Terminal laden mit: ollama pull {model}")
+        raise EmbedderUnavailable(f"Das Modell „{model}“ fehlt in Ollama. Vivi lädt es von selbst, sobald Ollama läuft (Fortschritt unten links).")
     r.raise_for_status()
     return r.json()["embeddings"]
 
@@ -99,7 +116,7 @@ def warm_up(settings: dict, model: str) -> None:
     except ProviderError:
         return  # Vorladen darf nie stören; der Konfigurationsfehler steht im Banner.
     calls = []
-    if model and settings["provider"] == "ollama" and not is_cloud(model, {}):  # Cloud-Modell: nicht einmal vorladen
+    if model and settings["provider"] == "ollama" and not is_cloud(model, {}) and not cloud_anbieter(model):  # Cloud-Modell: nicht vorladen
         options = {"num_ctx": settings["num_ctx"]}
         calls.append(("/api/chat", {"model": model, "messages": [], "keep_alive": "30m", "options": options}))
     # Suchmodell erst danach: lädt Ollama das große Modell als zweites, wirft es das kleine wieder hinaus (gemessen)
@@ -369,7 +386,115 @@ class OpenAICompatible:
         return _parse_json((choice.get("message") or {}).get("content"))
 
 
+CLI_MISSING = "Claude ist auf diesem Rechner nicht eingerichtet. Bitte Claude Code installieren und mit „claude“ im Terminal anmelden."
+CLI_LOGIN = "Claude ist nicht angemeldet. Bitte im Terminal „claude“ starten und anmelden."
+CLI_LIMIT = "Dein Claude-Kontingent ist gerade aufgebraucht. Bitte später noch einmal versuchen oder ein lokales Modell wählen."
+CLI_ONLY_CHAT = "Claude ist in Vivi nur für den Chat freigeschaltet. Karteikarten, Glossar und Abfragen laufen lokal."
+CLI_WORKDIR = Path(tempfile.gettempdir()) / "vivi-cli"  # leer: dort findet die CLI keine CLAUDE.md und keine Dateien
+
+
+class ClaudeCLI:
+    """Claude über die installierte Claude-Code-CLI mit ihrer eigenen Anmeldung (wie T3 Code/OpenCode). Nur Chat.
+
+    Ausschnitte bekommt sie nur aus für „anthropic“ freigegebenen Ordnern (search.search anbieter=…, FEL-166).
+    Die CLI ist ein Agent: ohne Werkzeuge (--tools "") könnte sie ~/StudiRAG selbst lesen. Geprüft 13.12.2026
+    (Claude Code 2.1.322): tools/mcp_servers leer, CLAUDE.md eines Elternordners wird mit --setting-sources "" nicht gelesen.
+    --bare ginge nicht: liest dann nur ANTHROPIC_API_KEY, nicht das Abo-Login.
+    """
+
+    def __init__(self, settings: dict | None = None):
+        self.exe = shutil.which("claude")
+
+    def logged_in(self) -> bool:
+        if not self.exe:
+            return False
+        try:
+            out = subprocess.run([self.exe, "auth", "status", "--json"], capture_output=True, text=True, timeout=15)
+            return bool(json.loads(out.stdout).get("loggedIn"))
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return False
+
+    def list_models(self) -> list[str]:
+        return [m for m, (anbieter, _) in CLOUD_MODELS.items() if anbieter == "anthropic"] if self.logged_in() else []
+
+    def complete_json(self, model: str, messages: list[dict], schema: dict) -> dict:
+        raise ProviderError(CLI_ONLY_CHAT)
+
+    def chat_stream(self, model: str, messages: list[dict]) -> Iterator[str]:
+        if not self.exe:
+            raise ProviderError(CLI_MISSING)
+        if CLOUD_MODELS.get(model, ("",))[0] != "anthropic":
+            raise ProviderError(not_installed(model))
+        CLI_WORKDIR.mkdir(mode=0o700, exist_ok=True)
+        # Systemprompt per Datei (0600), Frage + Quellen per stdin: nichts davon in der Prozessliste
+        system = tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", dir=CLI_WORKDIR, delete=False)
+        with system:
+            system.write("\n\n".join(m["content"] for m in messages if m["role"] == "system"))
+        prompt = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
+        cmd = [
+            self.exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+            "--no-session-persistence", "--setting-sources", "", "--system-prompt-file", system.name,
+            "--model", CLOUD_MODELS[model][1],
+        ]  # fmt: skip
+        try:
+            # stderr verworfen: Fehler kommen als result-Ereignis; ein voller stderr-Puffer würde sonst blockieren
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    cwd=CLI_WORKDIR, text=True, encoding="utf-8")
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        except OSError:
+            os.unlink(system.name)
+            raise ProviderError(CLI_MISSING) from None
+        watchdog = threading.Timer(TIMEOUT.read, proc.kill)  # hängt die CLI, endet die Antwort wie bei Ollama
+        watchdog.start()
+
+        def tokens():
+            finished = has_text = limited = False
+            try:
+                for line in proc.stdout:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    kind = event.get("type")
+                    if kind == "stream_event":
+                        e = event.get("event") or {}
+                        delta = e.get("delta") or {}
+                        if e.get("type") == "content_block_delta" and delta.get("type") == "text_delta" and delta.get("text"):
+                            if has_text or delta["text"].strip():  # Leerraum vor dem ersten Wort nicht als Antwort
+                                has_text = True
+                                yield delta["text"]
+                    elif kind == "rate_limit_event":
+                        limited = (event.get("rate_limit_info") or {}).get("status") == "rejected"
+                    elif kind == "result":
+                        if event.get("is_error"):
+                            status, text = event.get("api_error_status"), str(event.get("result", "")).lower()
+                            if limited or status == 429:
+                                raise ProviderError(CLI_LIMIT)
+                            if status in (401, 403) or "login" in text:
+                                raise ProviderError(CLI_LOGIN)
+                            raise ProviderError(f"Claude meldet einen Fehler{f' (HTTP {status})' if status else ''}. Bitte noch einmal versuchen.")
+                        _check_finish(event.get("stop_reason"))
+                        finished = True
+                        break
+                if not finished:
+                    raise ProviderError(CLI_LIMIT if limited else INCOMPLETE_REPLY)
+                if not has_text:
+                    raise ProviderError(EMPTY_REPLY)
+            finally:
+                watchdog.cancel()
+                if proc.poll() is None:
+                    proc.kill()  # abgebrochen (Browser zu, Chinesisch-Neustart) oder fertig gelesen
+                proc.wait()
+                proc.stdout.close()
+                os.unlink(system.name)
+
+        return tokens()
+
+
 PROVIDERS = {"ollama": Ollama, "openai": OpenAICompatible}
+CLOUD_PROVIDERS = {"anthropic": ClaudeCLI}
 
 
 def get_provider(settings: dict):

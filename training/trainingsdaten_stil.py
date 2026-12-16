@@ -71,7 +71,7 @@ TOPICS = [
     "Persönlichkeitspsychologie", "Temperament", "Narzissmus", "Psychopathie", "Prosoziales Verhalten", "Einsamkeit",
     "Optimismus", "Glück",
 ]
-SKIP = {"Literatur", "Weblinks", "Einzelnachweise", "Siehe auch", "Anmerkungen", "Quellen", "Filme", "Rezeption"}
+SKIP = {"Literatur", "Weblinks", "Einzelnachweise", "Siehe auch", "Anmerkungen", "Quellen", "Filme", "Rezeption", "Verweise", "Werke"}
 SOURCES = 5
 
 TEACHER = """Du schreibst Musterantworten, mit denen ein kleines lokales Sprachmodell trainiert wird. Antworte genau so, \
