@@ -407,6 +407,7 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
               <Answer
                 key={i}
                 message={m}
+                onWebSearch={web && !web.on ? () => web.set(true) : undefined}
                 modelName={m.model ? formatModel(m.model) : undefined}
                 canRate={canRate}
                 onSource={openSource}
@@ -575,8 +576,9 @@ export function Chat({ tree, name, moduleId, initialFileId, openSource, onNoteCr
   )
 }
 
-function Answer({ message, modelName, canRate, onSource, onSaveCard, onSaveNote, savingNote }: {
+function Answer({ message, modelName, canRate, onSource, onSaveCard, onSaveNote, savingNote, onWebSearch }: {
   message: Message; modelName?: string; canRate: boolean; onSource: (s: Source) => void; onSaveCard?: () => void; onSaveNote?: () => void; savingNote: boolean
+  onWebSearch?: () => void // „nichts gefunden“ in ihren Unterlagen: Internetsuche anbieten (nur mit Exa-Schlüssel)
 }) {
   const sources = message.sources ?? []
   const cited = sources.filter((s) => message.content.includes(`[${s.n}]`))
@@ -630,6 +632,12 @@ function Answer({ message, modelName, canRate, onSource, onSaveCard, onSaveNote,
           }}
         />
       </div>
+      {onWebSearch && message.content.startsWith('Dazu habe ich in deinen Unterlagen nichts gefunden.') && (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
+          Soll ich im Internet nachsehen?
+          <button onClick={onWebSearch} className="rounded-full border border-gray-300 px-3 py-1 hover:bg-mint hover:text-ink">Internetsuche einschalten</button>
+        </p>
+      )}
       {message.error && <p className="mt-2 text-red-700">Die Antwort wurde abgebrochen: {message.error}</p>}
       {cited.length > 0 && (
         <>

@@ -339,6 +339,14 @@ Ziel: Freundinnen laden eine DMG von felixlick.me, ziehen Vivi nach „Programme
 - `LSUIElement`: Das Bundle ist nur der Starter; im Dock soll das pywebview-Fenster erscheinen (eigenes Symbol per `webview.start(icon=…)`; Dock-Symbol und Name noch nicht angesehen). `start.sh` ergänzt `PATH` um `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, sonst findet die aus dem Finder gestartete App die Claude-CLI nicht.
 - Tests: `test_updates.py` (Zustimmung/täglich, nur Mac-App, manipulierte Signatur, kaputte/zu alte/unvollständige Pakete, nur App-Code entpackt, Starter: Wechsel, Rücknahme mit echter SQLite-Datei, erster Start, neuere DMG, fremde Ordnernamen).
 
+### Stil-Fine-Tuning (FEL-161, 16.12.2026): kein Gewinn
+
+- LoRA auf `qwen3.5:9b` mit `training/datensatz/` (1.322/147, HF privat `ElFeliz/vivi-rag-de`), Notebook `training/vivi_stil_colab.ipynb` auf vast.ai (RTX A6000, bf16, 2 Epochen, 47 min). Ergebnis `ElFeliz/vivi-stil-qwen3.5-9b-gguf`, lokal `ollama create vivi-stil` mit RENDERER/PARSER/Parametern von `qwen3.5:9b` (`training/.stil/Modelfile.stil`, sonst kein abschaltbares Denken).
+- `eval_answers.py` gegen `qwen3.5:9b`: Belege 100 = 100 %, richtige Stelle 92 statt 96 %, „nichts gefunden“ 8/8 statt 7/8, Wörter 94 statt 132, pro Wort langsamer (Export ohne MTP, vermutet). Validation-Loss am besten nach Epoche 1. **Nicht ausgeliefert.** Nächster Versuch: längere Musterantworten (~150–180 Wörter), 1 Epoche, MTP beim Export.
+- Export lokal braucht ~45 GB Platte (zusammengeführt + BF16 + Q4); lokal 3 min/Schritt auf dem M5 (2 Epochen ≈ 16 h).
+- **„nichts gefunden“ → Internetsuche anbieten** (16.12.2026): Der Satz bleibt im Prompt unverändert (Bremse, Statistik, Messungen hängen daran); `Answer` in Chat.tsx zeigt darunter „Soll ich im Internet nachsehen?“ mit Knopf, nur mit Exa-Schlüssel und ausgeschalteter Internetsuche.
+- **1.0.1 veröffentlicht (16.12.2026), DMG unsigniert** (Developer-ID noch nicht da): `build_dmg.sh` veröffentlicht unsigniert bewusst nicht, die DMG wurde von Hand nach `site/vivi/` kopiert; die Seite nennt „Open Anyway“. Mit Developer-ID signiert neu bauen und ersetzen.
+
 ### Windows-Installer (FEL-187, 16.12.2026)
 
 Vater und Bruder haben ThinkPads; kein ZIP, kein Terminal. Bewusst **unsigniert** (Auftraggeber: gratis, „Trotzdem ausführen“ ist ok).
