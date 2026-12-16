@@ -345,7 +345,7 @@ Ziel: Freundinnen laden eine DMG von felixlick.me, ziehen Vivi nach „Programme
 - `eval_answers.py` gegen `qwen3.5:9b`: Belege 100 = 100 %, richtige Stelle 92 statt 96 %, „nichts gefunden“ 8/8 statt 7/8, Wörter 94 statt 132, pro Wort langsamer (Export ohne MTP, vermutet). Validation-Loss am besten nach Epoche 1. **Nicht ausgeliefert.** Nächster Versuch: längere Musterantworten (~150–180 Wörter), 1 Epoche, MTP beim Export.
 - Export lokal braucht ~45 GB Platte (zusammengeführt + BF16 + Q4); lokal 3 min/Schritt auf dem M5 (2 Epochen ≈ 16 h).
 - **„nichts gefunden“ → Internetsuche anbieten** (16.12.2026): Der Satz bleibt im Prompt unverändert (Bremse, Statistik, Messungen hängen daran); `Answer` in Chat.tsx zeigt darunter „Soll ich im Internet nachsehen?“ mit Knopf, nur mit Exa-Schlüssel und ausgeschalteter Internetsuche.
-- **1.0.1 veröffentlicht (16.12.2026), DMG unsigniert** (Developer-ID noch nicht da): `build_dmg.sh` veröffentlicht unsigniert bewusst nicht, die DMG wurde von Hand nach `site/vivi/` kopiert; die Seite nennt „Open Anyway“. Mit Developer-ID signiert neu bauen und ersetzen.
+- **1.0.1 veröffentlicht (16.12.2026), signiert und notarisiert**: Developer ID Application: Felix Valentin Lick (RSHTS726FS, gültig bis 15.01.2028), Notar-Profil `vivi` im Schlüsselbund; gebaut mit `VIVI_SIGN_ID="Developer ID Application: Felix Valentin Lick (RSHTS726FS)" VIVI_NOTARY_PROFILE=vivi VIVI_SITE=… ./macos/build_dmg.sh "…"`. Geprüft: Notarisierung „Accepted“, gestapelt, `spctl` „Notarized Developer ID“, Hardened Runtime. Schlüssel/Zertifikat in `~/.config/vivi-release/devid/` (nie ins Repo).
 
 ### Windows-Installer (FEL-187, 16.12.2026)
 
