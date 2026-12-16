@@ -52,6 +52,10 @@ DEFAULTS = {
     "openai_api_key": "",
     "groq_api_key": "",  # nur für Aufnahmen, die sie pro Datei ausdrücklich über Groq abschreiben lässt (groq.py)
     "exa_api_key": "",  # Internetsuche im Chat (exa.py)
+    "moodle_url": "",  # Moodle ihrer Uni (moodle.py)
+    "moodle_token": "",  # Moodle-App-Token, nie zurückgegeben; leer = nicht verbunden
+    "moodle_site": "",  # Name der Moodle-Seite zur Anzeige
+    "moodle_courses": {},  # Moodle-Kurs-ID (Text) → Modul-ID; nur zugeordnete Kurse werden geholt
     "chat_model": RECOMMENDED_CHAT_MODEL,
     # Karteikarten, Glossar, Abfragen: hier zählt Genauigkeit mehr als Tempo (qwen2.5:3b machte inhaltliche Fehler)
     "cards_model": RECOMMENDED_CHAT_MODEL,
@@ -128,10 +132,11 @@ class SettingsIn(BaseModel):
 
 def public(s: dict, request: Request) -> dict:
     """Für die Oberfläche: API-Schlüssel nie zurückgeben, nur ob einer gesetzt ist."""
-    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key", "update_manifest", "update_checked")}
+    out = {k: v for k, v in s.items() if k not in ("openai_api_key", "groq_api_key", "exa_api_key", "moodle_token", "update_manifest", "update_checked")}
     out["openai_api_key_set"] = bool(s["openai_api_key"])
     out["groq_api_key_set"] = bool(s["groq_api_key"])
     out["exa_api_key_set"] = bool(s["exa_api_key"])
+    out["moodle_connected"] = bool(s["moodle_token"])
     out["remote_warning"] = remote_warning(s)
     out["app_version"] = updates.version(updates.ROOT)
     out["updates_managed"] = updates.managed()  # nur die Mac-App kann Updates einspielen
@@ -265,6 +270,7 @@ def connections(s: Store = Depends(store)):
         "claude": {"installed": bool(claude.exe), "logged_in": claude.logged_in()},
         "exa": bool(cfg["exa_api_key"]),
         "groq": bool(cfg["groq_api_key"]),
+        "moodle": bool(cfg["moodle_token"]),
     }
 
 

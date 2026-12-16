@@ -166,6 +166,10 @@ MIGRATIONS = [
     ALTER TABLE chats ADD COLUMN model TEXT;  -- letzte Modellwahl im Chat; NULL = Standard des Bereichs
     ALTER TABLE messages ADD COLUMN model TEXT;  -- Modell, das die Antwort geschrieben hat
     """,
+    """
+    -- Von Moodle schon geholte Dateien (moodle.file_key): auch gelöschte holt „Neu aus Moodle“ nicht wieder
+    CREATE TABLE moodle_files (url TEXT PRIMARY KEY, fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    """,
 ]
 
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api, copyText, descendants, effectiveShare, modelLabel, send, type Folder, type Settings, type TrackedEvent, type Tree } from './api'
 import { UpdateSettings } from './Updates'
 import { useDialog } from './Dialog'
-import { button } from './Files'
+import { button, moodleResult, type MoodleResult } from './Files'
 import { StatsInfo } from './Onboarding'
 import { preview, SOUNDS } from './reward'
 
@@ -19,7 +19,7 @@ const SECTIONS: [SettingsSection, string][] = [
 ]
 
 type Problem = { title: string; help: string }
-type Connections = { claude: { installed: boolean; logged_in: boolean }; exa: boolean; groq: boolean }
+type Connections = { claude: { installed: boolean; logged_in: boolean }; exa: boolean; groq: boolean; moodle: boolean }
 type Props = {
   tree: Tree; settings: Settings; busy: boolean; onSaved: (s: Settings) => void; reloadTree: () => void; onTour: () => void
   section: SettingsSection; setSection: (s: SettingsSection) => void
@@ -52,7 +52,7 @@ export function SettingsPage({ tree, settings, busy, onSaved, reloadTree, onTour
         <h2 className="mb-6 text-3xl font-light tracking-[-0.04em]">{SECTIONS.find(([id]) => id === current)![1]}</h2>
         {current === 'allgemein' && <General settings={settings} onSaved={onSaved} onTour={onTour} />}
         {current === 'modelle' && <Models settings={settings} onSaved={onSaved} modules={modules} reloadTree={reloadTree} ask={ask} />}
-        {current === 'verbindungen' && <ConnectionsPage settings={settings} onSaved={onSaved} toShares={() => setSection('freigaben')} />}
+        {current === 'verbindungen' && <ConnectionsPage tree={tree} reloadTree={reloadTree} settings={settings} onSaved={onSaved} toShares={() => setSection('freigaben')} />}
         {current === 'freigaben' && <Shares tree={tree} anbieter={settings.anbieter} ask={ask} reloadTree={reloadTree} />}
         {current === 'toene' && (
           <Group>
@@ -269,18 +269,21 @@ function Models({ settings, onSaved, modules, reloadTree, ask }: {
 }
 
 /** Verbindungen wie Integrationsseiten: Raster nach Status, Details in einer Schublade (FEL-184). */
-type Tile = { id: string; mark: string; color: string; name: string; meta: string; cat: 'ki' | 'suche' | 'audio'; soon?: boolean }
+type Tile = { id: string; mark: string; color: string; name: string; meta: string; cat: 'ki' | 'suche' | 'audio' | 'uni'; soon?: boolean }
 const TILES: Tile[] = [
   { id: 'claude', mark: 'Cl', color: '#c96442', name: 'Claude', meta: 'Anthropic · USA', cat: 'ki' },
   { id: 'exa', mark: 'Ex', color: '#1f1f1f', name: 'Internetsuche', meta: 'Exa · USA', cat: 'suche' },
+  { id: 'moodle', mark: 'Mo', color: '#f98012', name: 'Moodle', meta: 'Deine Uni', cat: 'uni' },
   { id: 'groq', mark: 'Gq', color: '#f55036', name: 'Groq', meta: 'Aufnahmen · USA', cat: 'audio' },
   { id: 'mistral', mark: 'Mi', color: '#fa7a1e', name: 'Mistral', meta: 'EU', cat: 'ki', soon: true },
   { id: 'chatgpt', mark: 'Gp', color: '#10a37f', name: 'ChatGPT', meta: 'OpenAI · USA', cat: 'ki', soon: true },
   { id: 'gemini', mark: 'Ge', color: '#4b7bec', name: 'Gemini', meta: 'Google · USA', cat: 'ki', soon: true },
 ]
-const CATS = [['alle', 'Alle'], ['ki', 'KI-Modelle'], ['suche', 'Suche'], ['audio', 'Aufnahmen']] as const
+const CATS = [['alle', 'Alle'], ['ki', 'KI-Modelle'], ['suche', 'Suche'], ['audio', 'Aufnahmen'], ['uni', 'Uni']] as const
 
-function ConnectionsPage({ settings, onSaved, toShares }: { settings: Settings; onSaved: (s: Settings) => void; toShares: () => void }) {
+function ConnectionsPage({ tree, reloadTree, settings, onSaved, toShares }: {
+  tree: Tree; reloadTree: () => void; settings: Settings; onSaved: (s: Settings) => void; toShares: () => void
+}) {
   const [conns, setConns] = useState<Connections | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -290,7 +293,7 @@ function ConnectionsPage({ settings, onSaved, toShares }: { settings: Settings; 
     load()
   }, [settings.exa_api_key_set, settings.groq_api_key_set])
 
-  const connected = (id: string) => (id === 'claude' ? !!conns?.claude.logged_in : id === 'exa' ? settings.exa_api_key_set : id === 'groq' ? settings.groq_api_key_set : false)
+  const connected = (id: string) => (id === 'claude' ? !!conns?.claude.logged_in : id === 'exa' ? settings.exa_api_key_set : id === 'groq' ? settings.groq_api_key_set : id === 'moodle' ? settings.moodle_connected : false)
   const shown = TILES.filter((t) => (cat === 'alle' || t.cat === cat) && `${t.name} ${t.meta}`.toLowerCase().includes(query.toLowerCase()))
   const groups: [string, Tile[]][] = [
     ['Verbunden', shown.filter((t) => !t.soon && connected(t.id))],
@@ -348,6 +351,7 @@ function ConnectionsPage({ settings, onSaved, toShares }: { settings: Settings; 
                 <p className="border-t border-dotted border-gray-300 pt-3 text-sm text-gray-600">Sendet: deine Frage, solange die Internetsuche an ist.</p>
               </div>
             )}
+            {tile.id === 'moodle' && <MoodleSteps tree={tree} reloadTree={reloadTree} settings={settings} onSaved={onSaved} />}
             {tile.id === 'groq' && (
               <div className="space-y-3">
                 <ApiKey name="groq_api_key" isSet={settings.groq_api_key_set} placeholder="gsk_…" onSaved={onSaved} />
@@ -364,6 +368,112 @@ function ConnectionsPage({ settings, onSaved, toShares }: { settings: Settings; 
 
 function Mark({ tile }: { tile: Tile }) {
   return <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold text-white" style={{ background: tile.color }}>{tile.mark}</span>
+}
+
+type Course = { id: number; name: string; module_id: number | null }
+
+/** Moodle wie die offizielle Moodle-App anmelden (Link hinter „Weiter“ kopieren), dann Kurse den Modulen zuordnen. */
+function MoodleSteps({ tree, reloadTree, settings, onSaved }: { tree: Tree; reloadTree: () => void; settings: Settings; onSaved: (s: Settings) => void }) {
+  const [url, setUrl] = useState(settings.moodle_url)
+  const [link, setLink] = useState('')
+  const [started, setStarted] = useState(false)
+  const [courses, setCourses] = useState<Course[] | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const refresh = () => api<Settings>('/settings').then(onSaved)
+  const fail = (e: unknown) => setMessage((e as Error).message)
+  const modules = tree.folders.filter((f) => f.parent_id === null && f.id !== tree.inbox).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  useEffect(() => {
+    if (settings.moodle_connected) api<Course[]>('/moodle/courses').then(setCourses, fail)
+  }, [settings.moodle_connected])
+
+  async function start() {
+    setMessage(null)
+    try {
+      const { launch } = await send<{ launch: string }>('POST', '/connections/moodle/start', { url })
+      window.open(launch, '_blank', 'noopener,noreferrer')
+      setStarted(true)
+    } catch (e) { fail(e) }
+  }
+  async function finish() {
+    try {
+      await send('POST', '/connections/moodle/finish', { link: link.trim() })
+      setLink('')
+      setStarted(false)
+      await refresh()
+    } catch (e) { fail(e) }
+  }
+  async function assign(course: Course, value: string) {
+    const body = value === 'neu' ? { new_name: course.name } : { module_id: value ? Number(value) : null }
+    try {
+      const { module_id } = await send<{ module_id: number | null }>('PUT', `/moodle/courses/${course.id}`, body)
+      setCourses((cs) => cs!.map((c) => (c.id === course.id ? { ...c, module_id } : c)))
+      if (value === 'neu') reloadTree()
+      await refresh()
+    } catch (e) { fail(e) }
+  }
+  async function syncAll() {
+    setMessage('Vivi schaut in Moodle nach …')
+    try {
+      setMessage(moodleResult(await send<MoodleResult>('POST', '/moodle/sync', {})))
+      reloadTree()
+    } catch (e) { fail(e) }
+  }
+
+  if (!settings.moodle_connected)
+    return (
+      <div className="space-y-3">
+        <ol className="list-decimal space-y-3 pl-5 text-sm">
+          <li>
+            Adresse deines Uni-Moodle:
+            <div className="mt-1.5 flex gap-2">
+              <input className={`${field} min-w-0 flex-1`} placeholder="moodle.univie.ac.at" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <button className={primary} disabled={!url.trim()} onClick={start}>Anmelden</button>
+            </div>
+          </li>
+          <li className={started ? '' : 'text-gray-500'}>
+            Im Browser wie gewohnt anmelden. Auf der Seite mit „Weiter“ (bzw. „Continue“) nicht klicken, sondern
+            <b> Rechtsklick → Link kopieren</b> und hier einfügen:
+            <div className="mt-1.5 flex gap-2">
+              <input type="password" aria-label="Link hinter Weiter" className={`${field} min-w-0 flex-1`} placeholder="moodlemobile://token=…"
+                value={link} disabled={!started} onChange={(e) => setLink(e.target.value)} />
+              <button className={primary} disabled={!started || !link.trim()} onClick={finish}>Verbinden</button>
+            </div>
+          </li>
+        </ol>
+        {message && <p className="text-sm text-red-700">{message}</p>}
+        <p className="border-t border-dotted border-gray-300 pt-3 text-sm text-gray-600">Sendet: nur die Anmeldung an dein Moodle. Vivi holt Dateien, schickt aber nichts dorthin.</p>
+      </div>
+    )
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm">Verbunden mit <b>{settings.moodle_site || settings.moodle_url}</b></p>
+      <div>
+        <p className="smallcaps mb-2 text-gray-500">Kurse → Module</p>
+        {!courses && !message && <p className="text-sm text-gray-500">Lädt …</p>}
+        <ul className="space-y-2">
+          {courses?.map((c) => (
+            <li key={c.id} className="grid gap-1">
+              <span className="text-sm">{c.name}</span>
+              <select className={field} value={c.module_id ?? ''} onChange={(e) => assign(c, e.target.value)}>
+                <option value="">Nicht abrufen</option>
+                {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                <option value="neu">Neues Modul „{c.name}“</option>
+              </select>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex gap-2">
+        <button className={primary} disabled={!courses?.some((c) => c.module_id)} onClick={syncAll}>Alles Neue holen</button>
+        <button className={button} onClick={() => send('DELETE', '/connections/moodle').then(refresh, fail)}>Trennen</button>
+      </div>
+      {message && <p role="status" className="text-sm text-gray-600">{message}</p>}
+      <p className="border-t border-dotted border-gray-300 pt-3 text-sm text-gray-600">
+        Holt nur Dateien, die Vivi noch nie geholt hat; was du löschst, kommt nicht wieder. Einzeln im Modul: „Neu aus Moodle“.
+      </p>
+    </div>
+  )
 }
 
 const INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash'

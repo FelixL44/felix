@@ -27,12 +27,19 @@ type Props = {
   notify: (text: string) => void
   openNotes: (file: { id: number; name: string }, slides: FileItem | null, slideFiles: FileItem[]) => void
   groqReady: boolean // Groq-Schlüssel eingetragen: dann gibt es „Mit Groq abschreiben“
+  moodle: boolean // Moodle verbunden und diesem Modul ein Kurs zugeordnet: dann gibt es „Neu aus Moodle“
 }
+
+export type MoodleResult = { neu: number; bekannt: number; zu_gross: number; fehler: number }
+export const moodleResult = (r: MoodleResult) =>
+  (r.neu ? `${r.neu === 1 ? 'Eine neue Datei' : `${r.neu} neue Dateien`} aus Moodle geholt, Vivi liest sie jetzt ein.` : 'Nichts Neues in Moodle.')
+  + (r.zu_gross ? ` ${r.zu_gross} zu große übersprungen (meist Videos).` : '')
+  + (r.fehler ? ` ${r.fehler} ließen sich nicht laden.` : '')
 
 const duration = (minutes: number) =>
   minutes < 90 ? `${minutes} Minuten` : `${(minutes / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Stunden`
 
-export function Files({ tree, module, run, upload, openFile, chatWithFile, notify, openNotes, groqReady }: Props) {
+export function Files({ tree, module, run, upload, openFile, chatWithFile, notify, openNotes, groqReady, moodle }: Props) {
   const [open, setOpen] = useState(new Set<number>())
   const { ask, dialog } = useDialog()
 
@@ -205,6 +212,11 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     <div className="min-h-full" onDragOver={(e) => e.preventDefault()} onDrop={(e) => actions.drop(module.id, e)}>
       <header className="mb-6 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-3xl font-light tracking-[-0.04em]">{module.name}</h2>
+        {moodle && (
+          <button className={button} onClick={() => run(async () => notify(moodleResult(await send<MoodleResult>('POST', '/moodle/sync', { module_id: module.id }))))}>
+            Neu aus Moodle
+          </button>
+        )}
         <button className={button} onClick={startNotes}>
           Mitschreiben
         </button>

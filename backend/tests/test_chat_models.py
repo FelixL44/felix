@@ -93,7 +93,7 @@ def test_connections_report_claude_and_keys_without_revealing_them(client, monke
     monkeypatch.setattr(settings_mod, "ClaudeCLI", Cli)
     client.put("/api/settings", json={"exa_api_key": "geheim-exa"})
     r = client.get("/api/connections").json()
-    assert r == {"claude": {"installed": True, "logged_in": True}, "exa": True, "groq": False}
+    assert r == {"claude": {"installed": True, "logged_in": True}, "exa": True, "groq": False, "moodle": False}
     assert "geheim" not in json.dumps(r)
     monkeypatch.setattr(settings_mod.shutil, "which", lambda name: None)
     assert client.post("/api/connections/claude/login").status_code == 400  # nicht installiert: feste Meldung

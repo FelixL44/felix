@@ -32,6 +32,10 @@ export type Settings = {
   openai_api_key_set: boolean
   groq_api_key_set: boolean
   exa_api_key_set: boolean
+  moodle_connected: boolean
+  moodle_url: string
+  moodle_site: string
+  moodle_courses: Record<string, number> // Moodle-Kurs-ID → Modul-ID
   chat_model: string
   cards_model: string
   embed_model: string

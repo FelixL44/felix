@@ -416,6 +416,7 @@ export default function App() {
                 }}
                 openNotes={(file, slides, slideFiles) => setWriting({ file, slides, slideFiles })}
                 groqReady={settings?.groq_api_key_set ?? false}
+                moodle={!!settings?.moodle_connected && Object.values(settings.moodle_courses ?? {}).includes(fileModule.id)}
               />
             ) : (
               <div className="mx-auto mt-24 max-w-md text-center text-gray-600">

@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import cards, chat, glossary, jobs, notebooks, onboarding, quiz, settings, summaries, youtube
+from . import cards, chat, glossary, jobs, moodle, notebooks, onboarding, quiz, settings, summaries, youtube
 from . import session, updates
 from .api import router
 from .db import connect, migrate
@@ -202,6 +202,7 @@ def create_app(data_dir: Path | None = None, embed=None, executor=None, start_wo
     app.include_router(summaries.router)
     app.include_router(notebooks.router)
     app.include_router(youtube.router)
+    app.include_router(moodle.router)
     app.include_router(quiz.router)
     app.include_router(onboarding.router)
     if FRONTEND_DIST.exists():
