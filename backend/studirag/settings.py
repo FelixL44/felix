@@ -2,11 +2,13 @@
 
 import json
 import os
+import platform
 import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -16,7 +18,7 @@ from . import fach, updates
 from .api import store
 from .providers import ANBIETER, ClaudeCLI, Ollama, ProviderError, get_provider, local_url, short
 from .storage import Conflict, Store, UserError
-from .telemetry import feedback_question
+from .telemetry import feedback_question, system_info
 
 # Modellvergleich FEL-160 (13.12.2026): bestes Modell bei Belegen und „nichts gefunden“ (vorher qwen2.5:7b).
 # shortcut: belegt 7,6 GB in Ollama, auf dem i9 (16 GB) noch ungemessen; passt es dort nicht, hier zurück auf qwen2.5:7b
@@ -133,7 +135,9 @@ def public(s: dict, request: Request) -> dict:
     out["remote_warning"] = remote_warning(s)
     out["app_version"] = updates.version(updates.ROOT)
     out["updates_managed"] = updates.managed()  # nur die Mac-App kann Updates einspielen
-    out["update_failed"] = bool(os.environ.get("VIVI_UPDATE_FAILED"))  # Starter hat nach einem Fehlstart zurückgewechselt
+    out["update_failed"] = bool(os.environ.get("VIVI_UPDATE_FAILED"))
+    # Intel-Mac und Windows: Ollama rechnet nur mit dem Prozessor, die Einrichtung fragt „gründlich oder schnell“ (FEL-186)
+    out["slow_machine"] = not (sys.platform == "darwin" and platform.machine() == "arm64")  # Starter hat nach einem Fehlstart zurückgewechselt
     out["data_dir"] = str(request.app.state.modules_dir.parent)
     out["model_labels"] = MODEL_LABELS
     out["anbieter"] = ANBIETER  # für die Ordnerfreigabe
@@ -275,3 +279,31 @@ def claude_login():
     script = f"tell application \"Terminal\" to do script \"'{exe}' auth login\""
     subprocess.run(["osascript", "-e", script, "-e", 'tell application "Terminal" to activate'], timeout=10, check=False)
     return {"ok": True}
+
+
+LOG = Path.home() / "Library/Logs/Vivi.log"  # Mac-App und Vivi..app schreiben hierhin
+LOG_TAIL = 64 * 1024  # Bytes vom Ende des Protokolls
+
+
+@router.get("/report")
+def report(request: Request, s: Store = Depends(store)):
+    """„Problem melden“ (FEL-126): Systeminfo, Modelle, Zustand und das Ende des Protokolls als Text. Vivi verschickt
+    nichts; sie sieht den Text vorher und kann ihn kürzen. Das Protokoll enthält Datei- und Ordnernamen."""
+    cfg, info = load(s.conn), system_info()
+    counts = {r[0]: r[1] for r in s.conn.execute("SELECT status, COUNT(*) FROM files GROUP BY status")}
+    lines = [
+        f"Vivi {info['version']} · {info['os']} {info['os_version']} · {info['arch']} · {info['ram_gb']} GB RAM",
+        f"Modelle: Chat {cfg['chat_model']} · Lernen {cfg['cards_model']} · Suche {cfg['embed_model']} · Server {cfg['provider']}",
+        f"Schnellmodus: {'an' if cfg['fast_mode'] else 'aus'} · Dateien: {counts or 'keine'}",
+        f"Hinweis der App: {request.app.state.indexer.problem or 'keiner'}",
+        "",
+    ]
+    if LOG.exists():
+        start = max(0, LOG.stat().st_size - LOG_TAIL)
+        with LOG.open("rb") as f:
+            f.seek(start)
+            tail = f.read().decode("utf8", "replace").splitlines()[1 if start else 0:]  # abgeschnittene erste Zeile weglassen
+        lines += ["--- Protokoll (Ende) ---", *tail]
+    else:
+        lines.append("(kein Protokoll gefunden)")
+    return {"text": "\n".join(lines).replace(str(Path.home()), "~")}

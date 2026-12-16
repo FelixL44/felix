@@ -203,3 +203,18 @@ def test_real_models_answer_in_the_card_schema():
     ]
     card = provider.complete_json(CHAT_MODEL, messages, SCHEMA)["karten"][0]
     assert card["frage"] and card["antwort"] and card["abschnitt"] == 1
+
+
+def test_problem_report_shows_system_and_log_with_home_shortened(client, tmp_path, monkeypatch):
+    """FEL-126: Text zum Weitergeben; Vivi verschickt nichts, der Benutzerordner wird zu „~“."""
+    from pathlib import Path
+
+    log = tmp_path / "Vivi.log"
+    log.write_text("erste\n" + f"Fehler beim Einlesen von {Path.home()}/StudiRAG/Modul/skript.pdf\n", encoding="utf8")
+    monkeypatch.setattr(settings, "LOG", log)
+    text = client.get("/api/report").json()["text"]
+    assert text.startswith("Vivi ") and "Modelle: Chat" in text and "\nerste\n" in text
+    assert "~/StudiRAG/Modul/skript.pdf" in text and str(Path.home()) not in text
+    monkeypatch.setattr(settings, "LOG", tmp_path / "fehlt.log")
+    assert "(kein Protokoll gefunden)" in client.get("/api/report").json()["text"]
+    assert isinstance(client.get("/api/settings").json()["slow_machine"], bool)

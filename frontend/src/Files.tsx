@@ -1,5 +1,5 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
-import { api, byName, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Folder, type Kind, type Tree, type Upload } from './api'
+import { api, byName, effectiveShare, filesFromDrop, filesFromInput, folderPaths, send, type FileItem, type Folder, type Kind, type Tree, type Upload } from './api'
 import { useDialog } from './Dialog'
 import { dragged, endDrag, FolderTree, type Actions } from './FolderTree'
 import { Summaries } from './Summaries'
@@ -88,8 +88,26 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
     })
   }
 
+  // FEL-185: Freigabe für Claude direkt am Ordner; gleicht er danach seinem Elternordner, erbt er wieder (null)
+  const claudeShared = (f: Folder) => effectiveShare(tree.folders, f).includes('anthropic')
+  async function toggleClaude(f: Folder) {
+    const on = !claudeShared(f)
+    if (on && (await ask({
+      title: `„${f.name}“ für Claude freigeben?`,
+      message: 'Claude bekommt bei Fragen passende Ausschnitte aus diesem Ordner, mit Dateinamen. Schon Gesendetes lässt sich nicht zurückholen.',
+      confirm: 'Freigeben',
+    })) === null) return
+    const now = effectiveShare(tree.folders, f)
+    const next = on ? [...now, 'anthropic'] : now.filter((k) => k !== 'anthropic')
+    const parent = tree.folders.find((x) => x.id === f.parent_id)
+    const inherits = parent && [...next].sort().join() === [...effectiveShare(tree.folders, parent)].sort().join()
+    await run(() => send('PATCH', `/folders/${f.id}`, { freigabe: inherits ? null : next }))
+  }
+
   const actions: Actions = {
     openFile,
+    claude: toggleClaude,
+    claudeShared,
     chat: chatWithFile,
     write: (file) => openNotes(file, null, slideFiles),
     retry: (file) => run(() => send('POST', `/files/${file.id}/retry`)),
@@ -192,6 +210,9 @@ export function Files({ tree, module, run, upload, openFile, chatWithFile, notif
         </button>
         <button className={button} onClick={() => actions.rename('folder', module)}>
           Umbenennen
+        </button>
+        <button className={button} onClick={() => toggleClaude(module)}>
+          {claudeShared(module) ? 'Claude-Freigabe aufheben' : 'Für Claude freigeben'}
         </button>
         <button className={button} onClick={() => actions.remove('folder', module)}>
           Modul löschen

@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, send, type Settings, type SetupStatus } from './api'
 import type { LearnTab, View } from './App'
 
-export type Stage = 'hello' | 'consent' | 'updates' | 'setup' | 'tour'
+export type Stage = 'hello' | 'consent' | 'updates' | 'speed' | 'setup' | 'tour'
 type Mood = 'idle' | 'talk' | 'happy' | 'idea' | 'think' | 'nod' | 'surprised' | 'angry' | 'sad'
 type Props = {
   stage: Stage
@@ -38,10 +38,13 @@ export function Onboarding({ stage: first, settings, onSaved, go, onClose }: Pro
 
   // Allein (schon eingerichtet, aber noch nicht gefragt): danach schließen statt weiter zur Einrichtung
   const alone = first === 'consent' || first === 'updates'
-  const afterConsent = () => (settings.updates_managed && settings.auto_updates === null ? setStage('updates') : alone ? onClose() : setStage('setup'))
+  // Langsame Rechner (Intel-Mac, Windows): vor der Einrichtung einmal „gründlich oder schnell“ (FEL-186)
+  const toSetup = () => setStage(settings.slow_machine ? 'speed' : 'setup')
+  const afterConsent = () => (settings.updates_managed && settings.auto_updates === null ? setStage('updates') : alone ? onClose() : toSetup())
   if (stage === 'hello') return <Hello settings={settings} onSaved={onSaved} next={() => setStage('consent')} />
   if (stage === 'consent') return <Consent name={settings.user_name} onSaved={onSaved} next={afterConsent} />
-  if (stage === 'updates') return <AskUpdates onSaved={onSaved} next={alone ? onClose : () => setStage('setup')} />
+  if (stage === 'updates') return <AskUpdates onSaved={onSaved} next={alone ? onClose : toSetup} />
+  if (stage === 'speed') return <AskSpeed onSaved={onSaved} next={() => setStage('setup')} />
   if (stage === 'setup') return <Setup name={settings.user_name} next={() => setStage('tour')} skip={finish} />
   return <Tour name={settings.user_name} go={go} done={finish} />
 }
@@ -155,6 +158,29 @@ function Consent({ name, onSaved, next }: { name: string; onSaved: (s: Settings)
           Ja, gern
         </button>
       </div>
+    </Modal>
+  )
+}
+
+/** FEL-186: Auf dem i9 brauchte die erste Antwort 120 s, im Schnellmodus 26 s (15.12.2026). */
+function AskSpeed({ onSaved, next }: { onSaved: (s: Settings) => void; next: () => void }) {
+  const choose = (fast_mode: boolean) => send<Settings>('PUT', '/settings', { fast_mode }).then(onSaved).finally(next)
+  const option = 'rounded-lg border border-gray-300 p-4 text-left hover:border-blue-600 hover:bg-blue-50'
+  return (
+    <Modal label="Gründlich oder schnell">
+      <Vivi mood="idea" className="mx-auto -mt-28 h-48" />
+      <h2 className="mt-3 text-center text-3xl font-light tracking-[-0.04em]">Gründlich oder schnell?</h2>
+      <div className="mt-5 grid gap-2">
+        <button className={option} onClick={() => choose(false)}>
+          <span className="block font-medium">Gründlich</span>
+          <span className="text-sm text-gray-600">Ausführliche Antworten, etwa 2 Minuten</span>
+        </button>
+        <button className={option} onClick={() => choose(true)}>
+          <span className="block font-medium">Schnell</span>
+          <span className="text-sm text-gray-600">Kürzere Antworten, unter einer Minute</span>
+        </button>
+      </div>
+      <p className="mt-4 text-sm text-gray-600">Änderbar unter Einstellungen → Modelle.</p>
     </Modal>
   )
 }

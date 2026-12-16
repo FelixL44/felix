@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, descendants, effectiveShare, modelLabel, send, type Folder, type Settings, type TrackedEvent, type Tree } from './api'
+import { api, copyText, descendants, effectiveShare, modelLabel, send, type Folder, type Settings, type TrackedEvent, type Tree } from './api'
 import { UpdateSettings } from './Updates'
 import { useDialog } from './Dialog'
 import { button } from './Files'
@@ -88,7 +88,43 @@ function General({ settings, onSaved, onTour }: { settings: Settings; onSaved: (
       <Row label="Einrichtung und Rundgang">
         <button className={button} onClick={onTour}>Noch einmal zeigen</button>
       </Row>
+      <Row label="Problem melden" hint="Systeminfos und Protokoll zum Weitergeben">
+        <ProblemReport />
+      </Row>
     </Group>
+  )
+}
+
+/** FEL-126: Vivi stellt den Text zusammen, verschickt aber nichts; sie sieht ihn vorher und kann ihn kürzen. */
+function ProblemReport() {
+  const [text, setText] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const open = () => api<{ text: string }>('/report').then((r) => { setText(r.text); setCopied(false) })
+  const save = () => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([text ?? ''], { type: 'text/plain' }))
+    link.download = `Vivi-Problem-${new Date().toISOString().slice(0, 10)}.txt`
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
+  return (
+    <>
+      <button className={button} onClick={open}>Bericht erstellen</button>
+      {text !== null && (
+        <div role="dialog" aria-modal="true" aria-label="Problem melden" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col gap-3 rounded-lg bg-white p-6 shadow-xl">
+            <p className="text-xl">Problem melden</p>
+            <p className="text-sm text-gray-600">Enthält Datei- und Ordnernamen aus dem Protokoll. Lösch, was nicht raus soll, und schick den Text per Nachricht oder Mail.</p>
+            <textarea aria-label="Bericht" className="min-h-72 flex-1 rounded-md border border-gray-300 p-3 font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} />
+            <div className="flex flex-wrap gap-2">
+              <button className={primary} onClick={() => copyText(text).then(() => setCopied(true))}>{copied ? 'Kopiert' : 'Kopieren'}</button>
+              <button className={button} onClick={save}>Als Datei sichern</button>
+              <button className={`${button} ml-auto`} onClick={() => setText(null)}>Schließen</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -341,7 +377,7 @@ function ClaudeSteps({ conns, reload, toShares }: { conns: Connections; reload: 
         <code className="my-1.5 block rounded bg-gray-100 px-2 py-1.5 text-xs">{INSTALL}</code>
         <span className="text-sm text-gray-600">Im Programm „Terminal“ einfügen, dann Vivi neu öffnen.</span>
         <div className="mt-2 flex gap-2">
-          <button className={button} onClick={() => navigator.clipboard?.writeText(INSTALL)}>Kopieren</button>
+          <button className={button} onClick={() => copyText(INSTALL)}>Kopieren</button>
           <button className={button} onClick={reload}>Erneut prüfen</button>
         </div>
       </>

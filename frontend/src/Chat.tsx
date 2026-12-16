@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, byName, chatNoteText, descendants, effectiveShare, folderPaths, send, streamChat, track, type ChatModel, type ChatRow, type Message, type Notebook, type Source, type Tree, type WebSearch } from './api'
+import { api, byName, chatNoteText, copyText, descendants, effectiveShare, folderPaths, send, streamChat, track, type ChatModel, type ChatRow, type Message, type Notebook, type Source, type Tree, type WebSearch } from './api'
 import { CardEditor, fileOptions } from './Cards'
 import { useDialog } from './Dialog'
 import { Markdown } from './Markdown'
@@ -663,17 +663,7 @@ function Answer({ message, modelName, canRate, onSource, onSaveCard, onSaveNote,
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      // Ältere WebKit-Fenster ohne Zwischenablage-API: über ein verstecktes Textfeld
-      const area = document.createElement('textarea')
-      area.value = text
-      document.body.append(area)
-      area.select()
-      document.execCommand('copy')
-      area.remove()
-    }
+    await copyText(text)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

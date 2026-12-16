@@ -48,6 +48,7 @@ export type Settings = {
   app_version: string
   updates_managed: boolean // über die Mac-App gestartet: nur dann gibt es Updates
   update_failed: boolean // neue Version startete nicht, der Starter hat zurückgewechselt
+  slow_machine: boolean // Intel-Mac/Windows: Einrichtung fragt „gründlich oder schnell“
   remote_warning: string | null
   data_dir: string
   model_labels: Record<string, string> // Ollama-Name → Anzeigename („Jura-Modell“)
@@ -287,4 +288,18 @@ export function folderPaths(folders: Folder[]) {
   const byId = new Map(folders.map((f) => [f.id, f]))
   const path = (f: Folder): string => (f.parent_id ? `${path(byId.get(f.parent_id)!)} / ${f.name}` : f.name)
   return new Map(folders.map((f) => [f.id, path(f)]))
+}
+
+/** In die Zwischenablage; ältere WebKit-Fenster (pywebview) ohne Zwischenablage-API über ein verstecktes Textfeld. */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.append(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
 }
