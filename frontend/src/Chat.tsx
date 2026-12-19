@@ -634,7 +634,7 @@ function Answer({ message, modelName, canRate, onSource, onSaveCard, onSaveNote,
       </div>
       {onWebSearch && message.content.startsWith('Dazu habe ich in deinen Unterlagen nichts gefunden.') && (
         <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
-          Soll ich im Internet nachsehen?
+          Schalte gerne die Internetsuche an, dann sehe ich mich dort um.
           <button onClick={onWebSearch} className="rounded-full border border-gray-300 px-3 py-1 hover:bg-mint hover:text-ink">Internetsuche einschalten</button>
         </p>
       )}
